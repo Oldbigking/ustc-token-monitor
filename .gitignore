@@ -1,0 +1,47 @@
+# 运行/构建产物
+__pycache__/
+*.pyc
+# release/ 里的包用 git add -f 手动加入，避免每个旧版本都进历史
+release/
+edge-profile/
+*.log
+*.log.err
+
+# 本机数据（不含任何真实用量）
+integrated.db
+*.db
+*.db-journal
+*.db-wal
+
+# 测试截图（跑测试时生成）
+tests/shots/*.png
+
+# 逆向/探索阶段的临时脚本与产物
+restore/
+probe_*.py
+check_*.py
+count_codex.py
+diff_tl.py
+tl_range.py
+price*.py
+coverage.py
+cache_mix.py
+lag.py
+zero_rows.py
+fresh.py
+why.py
+enc*.py
+qs.py
+bump.py
+chk.py
+contrast.py
+extract_js.py
+palette.py
+verify_off.py
+page.js
+dom.html
+PROMPT-gpt.md
+*.png
+server.log
+start.bat
+*.db-shm

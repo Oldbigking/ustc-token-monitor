@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM 用量看板</title>
+<link rel="stylesheet" href="/dashboard.css">
+<script src="/dashboard.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span> LLM 用量看板</a>
+    <button class="widget-trigger" id="widget-trigger" type="button" title="唤出桌面置顶悬浮窗"><span aria-hidden="true">▣</span> 悬浮窗</button>
+  </div>
+</header>
+<main class="shell">
+  <header class="page-head">
+    <div><p class="date" id="current-date">北京时间</p><h1>今日用量</h1></div>
+    <div class="connection" role="status"><i></i><span id="connection">正在连接</span><time id="updated"></time></div>
+  </header>
+  <p id="widget-message" class="notice" role="status" hidden></p>
+  <noscript><p class="notice">请启用 JavaScript 以显示本机用量。</p></noscript>
+  <p class="notice" id="notice" role="status">正在读取数据，请稍候。</p>
+  <div id="dashboard" aria-busy="true">
+    <div class="providers">
+      <section class="panel provider ustc" aria-labelledby="ustc-title">
+        <div class="section-head"><h2 id="ustc-title"><i class="dot"></i>USTC 网关</h2><span class="badge" id="ustc-state">—</span></div>
+        <div class="headline"><div><div class="muted">用量</div><strong id="ustc-total">—</strong> <span class="unit">tokens</span></div><div class="headline-money"><div class="muted">金额</div><strong id="ustc-spend">—</strong></div></div>
+        <dl class="stats">
+          <div><dt>请求数</dt><dd id="ustc-n">—</dd></div><div><dt>缓存命中率</dt><dd id="ustc-cache">—</dd></div>
+          <div><dt>近 1 小时</dt><dd id="ustc-hour">—</dd></div><div><dt>输出速度</dt><dd id="ustc-speed">—</dd></div>
+        </dl>
+        <p class="source" id="ustc-source">等待采集</p>
+      </section>
+      <section class="panel provider codex" aria-labelledby="codex-title">
+        <div class="section-head"><h2 id="codex-title"><i class="dot"></i>Codex 本地</h2><span class="badge neutral">无账单</span></div>
+        <div class="headline"><div><div class="muted">用量</div><strong id="codex-total">—</strong> <span class="unit">tokens</span></div><div class="headline-money"><div class="muted">金额</div><strong id="codex-spend">—</strong></div></div>
+        <dl class="stats">
+          <div><dt>请求数</dt><dd id="codex-n">—</dd></div><div><dt>缓存命中率</dt><dd id="codex-cache">—</dd></div>
+          <div><dt>近 1 小时</dt><dd id="codex-hour">—</dd></div><div><dt>输出速度</dt><dd id="codex-speed">—</dd></div>
+        </dl>
+        <p class="source">本机 Codex 会话日志</p>
+      </section>
+    </div>
+    <section class="panel short" aria-labelledby="short-title">
+      <div class="section-head">
+        <div><h2 id="short-title">近期用量与速度</h2><p class="subtitle">柱＝token（左轴）· 折线＝tok/s（右轴）· 空档超 1/4 宽度折成断点 · 悬停看单格明细</p></div>
+        <label class="picker"><span>细度</span>
+          <select id="short-step">
+            <option value="30">30 秒</option><option value="60">1 分钟</option>
+            <option value="300" selected>5 分钟</option><option value="900">15 分钟</option>
+            <option value="1800">30 分钟</option><option value="3600">1 小时</option>
+          </select>
+        </label>
+      </div>
+      <dl class="stats short-stats">
+        <div><dt>近 5 分钟</dt><dd id="short-m5">—</dd><p class="tile-sub" id="short-m5-u">—</p></div>
+        <div><dt>近 15 分钟</dt><dd id="short-m15">—</dd><p class="tile-sub" id="short-m15-u">—</p></div>
+        <div><dt>近 1 小时</dt><dd id="short-h1">—</dd><p class="tile-sub" id="short-h1-u">—</p></div>
+        <div><dt>今日</dt><dd id="short-today">—</dd><p class="tile-sub" id="short-today-u">—</p></div>
+      </dl>
+      <div class="legend short-legend" id="short-legend">
+        <span class="ustc"><i class="dot"></i>USTC token</span>
+        <span class="codex"><i class="dot"></i>Codex token</span>
+        <span class="tps"><i class="dot"></i>USTC tok/s</span>
+        <span class="tps codex-tps" id="short-codex-legend" hidden><i class="dot"></i>Codex tok/s（按轮次推算）</span>
+        <span class="brk"><i class="dash"></i>空档</span>
+      </div>
+      <svg class="short-chart" id="short-chart" height="176" role="img" aria-label="近期 token 用量与输出速度"></svg>
+      <div id="short-detail" class="chart-detail">等待用量数据</div>
+    </section>
+    <section class="panel daily" aria-labelledby="daily-title">
+      <div class="section-head">
+        <div><h2 id="daily-title">每日用量</h2><p class="subtitle">按北京时间切日 · 近 14 天 · 柱顶为当日 token 总量 · 悬停看单日明细</p></div>
+        <div class="legend"><span class="ustc"><i class="dot"></i>USTC</span><span class="codex"><i class="dot"></i>Codex</span></div>
+      </div>
+      <svg class="daily-chart" id="daily-tokens" height="162" role="img" aria-label="每日 token 用量"></svg>
+      <div id="daily-detail" class="chart-detail">等待每日数据</div>
+    </section>
+    <section class="panel daily" aria-labelledby="perf-title">
+      <div class="section-head">
+        <div><h2 id="perf-title">每日平均 tok/s 与首 token 延迟</h2><p class="subtitle">左轴 tok/s · 右轴首 token 秒 · 虚线为 14 天均值 · 悬停看单日</p></div>
+        <div class="legend"><span class="ustc"><i class="dot"></i>平均 tok/s</span><span class="ttft"><i class="dot"></i>首 token</span><span class="mean"><i class="dash"></i>均值</span></div>
+      </div>
+      <svg class="daily-chart" id="daily-perf" height="146" role="img" aria-label="每日平均输出速度与首 token 延迟"></svg>
+      <div id="perf-detail" class="chart-detail">等待每日数据</div>
+    </section>
+    <div class="detail-grid">
+      <section class="panel models" aria-labelledby="model-title">
+        <div class="section-head"><div><h2 id="model-title">模型明细</h2><p class="subtitle">近 24 小时 · 最多 20 项</p></div></div>
+        <div class="scroll"><table id="model-table"><thead><tr id="model-head"></tr></thead><tbody id="model-body"></tbody></table></div>
+        <p class="table-message" id="model-message">等待用量数据</p>
+      </section>
+      <section class="panel quota" id="quota" hidden aria-labelledby="quota-title">
+        <h2 id="quota-title">可用额度</h2><div id="quota-items"></div>
+      </section>
+    </div>
+  </div>
+</main>
+</body>
+</html>
