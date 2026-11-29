@@ -106,7 +106,6 @@ dd { margin: 4px 0 0; font-weight: 650 }
 .daily svg .grid { stroke: var(--grid); stroke-width: 1 }
 .daily svg .tick { fill: var(--muted); font-size: 11px }
 .daily svg .ttft-tick { fill: var(--amber) }
-.daily svg .value { fill: var(--ink); font-size: 11px; font-weight: 600 }
 .daily svg .ustc-bar { fill: #6b8cde }
 .daily svg .codex-bar { fill: #5bb29a }
 .daily svg .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round }

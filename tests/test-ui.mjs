@@ -267,7 +267,7 @@ try {
   assert.equal(await evaluate('document.querySelectorAll("#daily-tokens rect.codex-bar").length'), 14);
   assert.equal(await evaluate('document.querySelectorAll("#daily-perf path.line").length'), 2);
   assert.equal(await evaluate('document.querySelectorAll("#daily-perf line.mean-line").length'), 1);
-  assert.equal(await evaluate('document.querySelectorAll("#daily-tokens text.value").length'), 14);
+  assert.equal(await evaluate('document.querySelectorAll("#daily-tokens text.value").length'), 0);
   // 两张每日图共用同一列宽：同一天的悬停带 x 坐标必须一致
   const dailyBands = await evaluate(`(() => {
     const a = document.querySelectorAll("#daily-tokens rect.band");

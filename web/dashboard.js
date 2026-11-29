@@ -375,11 +375,7 @@ function drawDaily() {
       height: Math.max(0, tBottom - yU), class: "ustc-bar" });
     svgAdd(tokens, "rect", { x: cxDay + 1, y: yC, width: barWidth,
       height: Math.max(0, tBottom - yC), class: "codex-bar" });
-    const top = Math.min(yU, yC);
-    if (col >= 30) {
-      svgAdd(tokens, "text", { x: cxDay, y: top - 6 < tTop + 9 ? top + 13 : top - 6,
-        "text-anchor": "middle", class: "value" }, compact(day.total));
-    }
+    /* 柱顶不再写总数：14 天并排时「2.1亿」这类标签会挤，数值看悬停明细和下面的合计行 */
     if (i % labelEvery === 0) {
       svgAdd(tokens, "text", { x: cxDay, y: tokenHeight - 6, "text-anchor": "middle", class: "tick" }, day.label);
     }

@@ -35,7 +35,7 @@ window.__ModuleLoader__.load({
 					const r = await postJson(url);
 					if (r && r.ok) return;
 				} catch (error) {
-					/* 试下一个入�?*/
+					/* 试下一个入口 */
 				}
 			}
 			window.open(DASHBOARD, "_blank", "noopener");
@@ -50,7 +50,7 @@ window.__ModuleLoader__.load({
 					const r = await postJson(url);
 					if (r && r.ok) return true;
 				} catch (error) {
-					/* 试下一个入�?*/
+					/* 试下一个入口 */
 				}
 			}
 			return false;
@@ -65,7 +65,7 @@ window.__ModuleLoader__.load({
 		};
 
 		const fmt = (n) => {
-			if (n === null || n === undefined) return "�?;
+			if (n === null || n === undefined) return "–";
 			if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
 			if (n >= 1e3) return (n / 1e3).toFixed(0) + "k";
 			return String(Math.round(n));
@@ -139,20 +139,20 @@ window.__ModuleLoader__.load({
 
 			const color = !ok ? "#ff6b6b" : stale > 0 ? "#f5b95c" : fresh ? "#3ddc97" : "#f5b95c";
 
-			// 右半边：新鲜时给 5m 用量，空闲时�?多久之前"
+			// 右半边：新鲜时给 5m 用量，空闲时给"多久之前"
 			const tailLabel = fresh ? "5m " : "";
-			const tailValue = fresh ? fmt(m5.total) : idleMin !== null ? idleMin + "m �? : "无数�?;
+			const tailValue = fresh ? fmt(m5.total) : idleMin !== null ? idleMin + "m 前" : "无数据";
 
 			const title = ok
 				? [
-						"点击唤起桌面浮窗（Shift/右键 打开看板�?,
-						"最�?5 分钟窗口 " + (m5.start_local || "�?) + "�? + (m5.end_local || "�?) +
-							"（末次调�?" + (m5.last_call_local || "�?) + "�?,
-						"平均 " + (tps ? tps.toFixed(1) : "�?) + " tok/s（加权，" + (m5.req || 0) + " 次）",
-						fresh ? "" : "最�?" + (idleMin === null ? "?" : idleMin) + " 分钟没有新调用，显示的是最后活跃窗�?,
+						"点击唤起桌面浮窗（Shift/右键 打开看板）",
+						"最近 5 分钟窗口 " + (m5.start_local || "–") + "–" + (m5.end_local || "–") +
+							"（末次调用 " + (m5.last_call_local || "–") + "）",
+						"平均 " + (tps ? tps.toFixed(1) : "–") + " tok/s（加权，" + (m5.req || 0) + " 次）",
+						fresh ? "" : "最近 " + (idleMin === null ? "?" : idleMin) + " 分钟没有新调用，显示的是最后活跃窗口",
 						"5m 用量 " + fmt(m5.total) + " token",
-						"1h 用量 " + fmt(h1.total) + " token / " + (h1.req || 0) + " �?,
-						"�?token " + (data.ttft_ms || "�?) + " ms",
+						"1h 用量 " + fmt(h1.total) + " token / " + (h1.req || 0) + " 次",
+						"首 token " + (data.ttft_ms || "–") + " ms",
 						"今日 " + fmt(data.day && data.day.total) + " token / 费用 " + ((data.day && data.day.spend) || 0).toFixed(2),
 						budget ? "3h 限额 " + (budget.used || 0).toFixed(2) + " / " + (budget.max || 0) : "",
 				  ]
@@ -181,12 +181,12 @@ window.__ModuleLoader__.load({
 				React.createElement(
 					"span",
 					{ style: value },
-					ok && tps ? tps.toFixed(1) : "�?,
+					ok && tps ? tps.toFixed(1) : "–",
 				),
 				React.createElement("span", null, "tok/s"),
 				React.createElement("span", { style: { opacity: 0.35 } }, "·"),
 				tailLabel ? React.createElement("span", null, tailLabel) : null,
-				React.createElement("span", { style: value }, ok ? tailValue : "�?),
+				React.createElement("span", { style: value }, ok ? tailValue : "–"),
 			);
 		}
 

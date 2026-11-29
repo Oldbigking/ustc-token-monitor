@@ -50,7 +50,7 @@ def _pick_data_dir():
 
 
 APP_DIR, DATA_DIR_FALLBACK = _pick_data_dir()
-APP_VERSION = "1.1.12"
+APP_VERSION = "1.1.13"
 DEFAULT_PORT = 8795
 DB = APP_DIR / "integrated.db"
 BILL_DB = APP_DIR / "usage.db"
