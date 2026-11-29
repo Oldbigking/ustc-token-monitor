@@ -3,7 +3,8 @@
 ## 1.1.12
 
 - 仓库自包含：把应用真正依赖的 `sources/dsh_log.py`（本机 DSH 日志解析与计价）、`prices.json`（价格表）、`monitor.py`（在线账单采集，仅 `--source both` 用）和 `LICENSE` 收进项目根目录，不再依赖相邻的旧监测器目录；`integrated.py` 的内置布局与 `LLMUsageDashboard.spec` 同步改为本地优先（旧目录仍可用作回退）。
-- 完全弃用旧的 DSH 聊天插件：仓库里删除 `plugin/`、`install-plugin.ps1`、`start.bat`、`start-widget.vbs`、`widget.py` 和旧看板 `web/_selftest.html`；各 DSH profile 里的 `dsh-plugin-ustc-token` 安装副本也已移除。
+- 清掉旧监测器的遗留：`widget.py`、`start.bat`、`start-widget.vbs`、旧看板 `web/_selftest.html` 不再保留。
+- `plugin/`（DSH 聊天窗口右上角的 tok/s 徽标）保留并收进仓库：服务端默认端口改为 8795，上游没起来时会自己拉起看板程序；`install-plugin.ps1` 可一键装/卸。
 - 仓库只保留当前使用的代码与一个发布包（`release/` 里只有最新版本）。
 
 ## 1.1.11

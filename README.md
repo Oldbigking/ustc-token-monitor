@@ -11,6 +11,8 @@ monitor.py             在线账单采集（--source api/both 才用，可选，
 sources/dsh_log.py     本机 DSH 会话日志解析与计价（必需）
 prices.json            价格表      LICENSE  MIT
 web/                   看板页面（index.html / dashboard.css / dashboard.js）
+plugin/                DSH 插件：聊天窗口右上角的 tok/s 徽标（+ 点击唤起浮窗 / 看板）
+install-plugin.ps1     把 plugin/ 装进 DSH profile（或 -Uninstall 卸掉）
 packaging/             图标、版本号、QUICKSTART、构建依赖
 tests/                 单元测试、UI 测试、空环境验收脚本
 release/               打包好的 win-x64 发布包
@@ -88,14 +90,25 @@ Codex 的 rollout 不写单次请求的起止时间，只写：每轮 `task_comp
 - 2.5 秒内连点（双击、脚本重试）→ 只把现有浏览器窗口抬起来（`action=browser`）。
 - 都没有 → 才用默认浏览器打开（`action=opened`），随后在后台等窗口出现再抬前台。
 
-## 旧接口兼容（DSH 徽标已下线）
+## DSH 右上角徽标（插件）
 
-本应用接管了原 `ustc-token-monitor` 的端口与接口。原来的 DSH 状态条徽标插件已完全弃用、不再随本仓库分发（安装副本也已从各 profile 移除），下面这些接口只是为了兼容旧调用方而保留：
+聊天窗口右上角的 `⚡ xx tok/s · 5m 1.2M` 来自 `plugin/` 这个 DSH 插件。它和看板是两件事：**看板（exe + 网页）不产生任何 DSH 界面元素**，徽标必须靠插件注入。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1              # 装进 desktop profile
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Profile debug
+powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Uninstall   # 卸载
+```
+
+装完刷新 DSH 窗口（Ctrl+R）就出现。插件本身只做三件事：
+
+- 服务端 `lib/index.js`：在 DSH 同源路由上提供 `/ustc-token/summary`（代理到 `127.0.0.1:8795/api/summary`）、`/ustc-token/widget/open`、`/ustc-token/dashboard/open`、`/ustc-token/status`。端口默认 8795，可用 `USTC_MONITOR_PORT` 覆盖；**上游没起来时会自己拉起看板程序**（按 `USTC_DASHBOARD_EXE` → `%LOCALAPPDATA%\LLMUsageDashboard\app-path.txt` → `%LOCALAPPDATA%\Programs\LLMUsageDashboard\LLMUsageDashboard.exe` 解析，`--no-open` 启动，15 秒冷却）。
+- 浏览器端 `lib/client.js`：每 5 秒取一次 summary 画徽标；点徽标唤起浮窗，右键/Shift 点打开看板。代理不通时回退直连 `127.0.0.1:8795`。
+- 下面的 HTTP 接口就是给它的契约，也是给旧调用方保留的兼容层。
 
 - `GET /api/summary` 返回旧徽标契约 `h1{total,req,tps}`、`m5{total,req,tps,idle_s,start_local,end_local,last_call_local}`、`day{total,req,spend}`、`ttft_ms`、`budgets[]`，另加 `last{tps,req,age_s,at_local}`。近 5 分钟、近 1 小时与速度取本机日志（实时），金额优先取账单真值，账单停更超过 15 分钟时按单价表计算；`budgets` 现为空数组。
 - 空闲时不再只剩「— tok/s」：近 5 分钟没有输出时，徽标退回 `last.tps`（最后一个有输出的 5 分钟窗口的速度，账单和本机日志里挑更近的那份），悬停显示「最后速度，N 分钟前」，右侧仍是「Nm 前」。浮窗的速率同理。无任何计时记录（如 Codex 不写生成时点）才显示 `—`。
 - `POST /api/widget/open` 唤回置顶浮窗，`POST /api/dashboard/open` 在默认浏览器打开看板。两者只接受本机 `Host`；不带 `Origin` 的请求视为本机插件服务端转发，带 `Origin` 时只放行 `127.0.0.1` / `localhost`。
-- 老插件（`dsh-plugin-ustc-token`）已不再使用：它的状态条徽标、点击弹窗都由网页看板和置顶浮窗取代。仓库里不再包含 `plugin/`。
 
 ## 构建和测试
 
