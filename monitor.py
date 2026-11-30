@@ -495,9 +495,9 @@ def build_sources(allrows):
 # 折轴图的细度：格子宽度（秒）。窗口固定 60 格，所以 30s ≈ 近 30 分钟、1h ≈ 近 60 小时
 BUCKET_CHOICES = (30, 60, 300, 900, 1800, 3600)
 BUCKET_DEFAULT = 60
-# 空档折叠阈值：固定 15 格，换算成时间就是 15 × 细度
-# （30s→7.5m，1m→15m，5m→1h15m，15m→3h45m，30m→7h30m，1h→15h）
-GAP_CELLS = 15
+# 空档折叠阈值：固定 12 格（60 格的 1/5），换算成时间就是 12 × 细度
+# （30s→6m，1m→12m，5m→1h，15m→3h，30m→6h，1h→12h）
+GAP_CELLS = 12
 
 
 def bucket_norm(v):
@@ -641,7 +641,7 @@ def summarize(window_hours=1.0, recent=12, source=None, gap_min=None, bucket_s=B
             d, rem = divmod(m, 1440)
             return f"{d}d" + (f"{rem // 60}h" if rem >= 60 else "")
 
-        # 固定 15 格：空档长度的判定不看分钟数，只看"连着空了多少格"（≥15 格即折）
+        # 固定 12 格：空档长度的判定不看分钟数，只看"连着空了多少格"（≥12 格即折）
         gap_cells = GAP_CELLS
         gap_s = gap_cells * bucket_s
         runs = {}                                           # 空档起点 -> 空档格数
@@ -653,7 +653,7 @@ def summarize(window_hours=1.0, recent=12, source=None, gap_min=None, bucket_s=B
             j = i
             while j < len(raw) and not raw[j]["req"]:
                 j += 1
-            if j - i >= gap_cells:                          # 连着空 15 格（含）就算空档
+            if j - i >= gap_cells:                          # 连着空 12 格（含）就算空档
                 runs[i] = j - i
             i = j
         i = 0

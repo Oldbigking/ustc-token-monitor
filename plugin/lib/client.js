@@ -130,10 +130,16 @@ window.__ModuleLoader__.load({
 		function UstcTokenBadge() {
 			const { ok, data, stale } = useSummary();
 			const h1 = (data && data.h1) || {};
-			const m5 = (data && data.m5a) || {};
+			const m5 = (data && data.m5) || {};
+			const last = (data && data.last) || {};
 			const tps = m5.tps;
 			const idle = m5.idle_s;
 			const fresh = ok && idle !== null && idle !== undefined && idle <= 300;
+			/* 近 5 分钟没有输出时退回最后一次有输出的速度（last.tps），不要只剩「–」 */
+			const lastTps = last.tps;
+			const usingLast = !fresh && lastTps !== null && lastTps !== undefined;
+			const speed = tps !== null && tps !== undefined ? tps : (usingLast ? lastTps : null);
+			const lastMin = last.age_s !== null && last.age_s !== undefined ? Math.max(1, Math.round(last.age_s / 60)) : null;
 			const budget = (data && data.budgets && data.budgets[0]) || null;
 			const idleMin = idle !== null && idle !== undefined ? Math.floor(idle / 60) : null;
 
@@ -149,6 +155,7 @@ window.__ModuleLoader__.load({
 						"最近 5 分钟窗口 " + (m5.start_local || "–") + "–" + (m5.end_local || "–") +
 							"（末次调用 " + (m5.last_call_local || "–") + "）",
 						"平均 " + (tps ? tps.toFixed(1) : "–") + " tok/s（加权，" + (m5.req || 0) + " 次）",
+						usingLast ? "最后速度 " + lastTps.toFixed(1) + " tok/s（" + (lastMin === null ? "?" : lastMin) + " 分钟前的那次输出）" : "",
 						fresh ? "" : "最近 " + (idleMin === null ? "?" : idleMin) + " 分钟没有新调用，显示的是最后活跃窗口",
 						"5m 用量 " + fmt(m5.total) + " token",
 						"1h 用量 " + fmt(h1.total) + " token / " + (h1.req || 0) + " 次",
@@ -181,7 +188,7 @@ window.__ModuleLoader__.load({
 				React.createElement(
 					"span",
 					{ style: value },
-					ok && tps ? tps.toFixed(1) : "–",
+					ok && speed ? (usingLast ? "~" : "") + speed.toFixed(1) : "–",
 				),
 				React.createElement("span", null, "tok/s"),
 				React.createElement("span", { style: { opacity: 0.35 } }, "·"),

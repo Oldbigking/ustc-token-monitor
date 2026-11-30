@@ -257,7 +257,7 @@ class Regression(unittest.TestCase):
         short = data["short"]
         self.assertEqual(short["step"], 300)
         # 两天前那条与本轮之间是大段空档，会被折成断点格，所以格子数少于 60
-        self.assertEqual(short["gap_cells"], 15)
+        self.assertEqual(short["gap_cells"], 12)
         self.assertLessEqual(short["buckets"], 60)
         self.assertEqual(short["buckets"], len(short["series"]))
         self.assertTrue(any(cell.get("brk") for cell in short["series"]), "长空档应折成断点")
@@ -307,7 +307,7 @@ class Regression(unittest.TestCase):
             data = app.overview(24, 300, 14)
         short = data["short"]
         self.assertEqual(short["step"], 300)
-        self.assertEqual(short["gap_cells"], 15)
+        self.assertEqual(short["gap_cells"], 12)
         self.assertLessEqual(short["buckets"], 60)
         breaks = [cell for cell in short["series"] if cell.get("brk")]
         self.assertEqual(len(breaks), 1)

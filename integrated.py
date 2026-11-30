@@ -50,7 +50,7 @@ def _pick_data_dir():
 
 
 APP_DIR, DATA_DIR_FALLBACK = _pick_data_dir()
-APP_VERSION = "1.1.13"
+APP_VERSION = "1.1.14"
 DEFAULT_PORT = 8795
 DB = APP_DIR / "integrated.db"
 BILL_DB = APP_DIR / "usage.db"
@@ -436,9 +436,9 @@ def _current_speed(c, now):
     return None, None
 
 
-# 近期用量图的格子数与空档折叠阈值（1/4 图表宽度）
+# 近期用量图的格子数与空档折叠阈值（60 格里的 12 格 ＝ 1/5 图表宽度）
 SHORT_CELLS = 60
-GAP_CELLS = 15
+GAP_CELLS = 12
 
 
 def _codex_speed_map(c, start, step, count):

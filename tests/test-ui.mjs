@@ -37,7 +37,7 @@ const shortCells = Array.from({length: 60}, (_, i) => {
     ustc_local: {total: count * 46000, n: count, tps: count ? 61 + (i % 9) * 7 : null},
     codex: {total: count * 18000, n: count ? 1 : 0, tps: count && i % 3 === 0 ? 44.2 : null}};
 });
-/* 连着空 17 格（> 15 = 1/4 屏宽）→ 服务端折成一个断点格 */
+/* 连着空 17 格（> 12 = 1/5 屏宽）→ 服务端折成一个断点格 */
 const gapCell = {t: shortCells[20].t, label: "1h25m", brk: true, gap_s: 17 * 300, gap_label: "1h25m",
   from_label: "18:00", to_label: "19:25",
   ustc: {total: 0, n: 0, tps: null}, ustc_local: {total: 0, n: 0, tps: null},
@@ -60,7 +60,7 @@ const fixture = { generated_at: now, billing_seen: true, billing_age_min: 3,
       m15: {total: 78000, n: 4, tps: 63.4}, m5: {total: 26000, n: 2, tps: 58.9}},
     codex: {today: {...amounts(28, null), tps: null}, hour1: {total: 84000, n: 6, tps: null},
       m15: {total: 21000, n: 2, tps: null}, m5: {total: 7000, n: 1, tps: null}}},
-  series, daily, short: {step: 300, cells: shortSeries.length, gap_cells: 15, series: shortSeries}, models, display_models: models,
+  series, daily, short: {step: 300, cells: shortSeries.length, gap_cells: 12, series: shortSeries}, models, display_models: models,
   reconcile: {local: amounts(6051, 184.58), bill: amounts(6221, 187.68),
     other: {n: 170, spend: 3.1}, bill_stale: false},
   limits: [{provider: "codex", bucket: "codex", minutes: 10080, used_percent: 38,

@@ -111,7 +111,7 @@ function renderCards(data) {
   return estimated;
 }
 
-/* ---------- 近期：柱＝用量、线＝速度，空档超 1/4 宽度折成断点 ---------- */
+/* ---------- 近期：柱＝用量、线＝速度，空档超 1/5 宽度折成断点 ---------- */
 const SHORT_STEPS = [30, 60, 300, 900, 1800, 3600];
 const STEP_KEY = "ustc-token-step";
 const SHORT_PAD = { left: 56, right: 50, top: 14, bottom: 24 };

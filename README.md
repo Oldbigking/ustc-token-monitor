@@ -60,7 +60,7 @@ DSH 的 `prompt = inputTokens + cacheReadTokens + cacheWriteTokens`，网关单�
 ## 网页看板
 
 - **服务商卡片**：今日用量与金额、请求数、缓存命中率、近 1 小时用量、输出速度（近 5 分钟加权，空闲时退回最后速度）。
-- **近期用量与速度**：`细度` 可选 30 秒 / 1 分钟 / 5 分钟 / 15 分钟 / 30 分钟 / 1 小时。同一张图里，柱＝该格的 token（左轴，USTC / Codex 并排），折线＝该格的加权 tok/s（右轴，USTC 蓝实线、Codex 绿虚线）。最多 60 格（细度 30 分钟时正好铺满 24 小时，5 分钟时约 5 小时，这就是唯一的一张趋势图，原来的「24 小时趋势」柱图已删除）；窗口回到「上次活动」，**连空 15 格（＝ 1/4 图宽）以上就压成一个断点格**，格子里写 `16h15m` 这样的空档时长，折线在断点处断开。上面四个瓦片给出近 5 分钟、近 15 分钟、近 1 小时、今日的速度和用量（token / 次数）。悬停任一格，明细卡片**贴着鼠标浮出**（右下方 16px，靠边会自动翻到另一侧），内容是该格的区间、两家的 token / 次数 / tok/s，断点格则写空档起止与时长；图表下面只留一行固定摘要，不再把明细压在坐标轴底下。
+- **近期用量与速度**：`细度` 可选 30 秒 / 1 分钟 / 5 分钟 / 15 分钟 / 30 分钟 / 1 小时。同一张图里，柱＝该格的 token（左轴，USTC / Codex 并排），折线＝该格的加权 tok/s（右轴，USTC 蓝实线、Codex 绿虚线）。最多 60 格（细度 30 分钟时正好铺满 24 小时，5 分钟时约 5 小时，这就是唯一的一张趋势图，原来的「24 小时趋势」柱图已删除）；窗口回到「上次活动」，**连空 12 格（＝ 1/5 图宽）以上就压成一个断点格**，格子里写 `16h15m` 这样的空档时长，折线在断点处断开。上面四个瓦片给出近 5 分钟、近 15 分钟、近 1 小时、今日的速度和用量（token / 次数）。悬停任一格，明细卡片**贴着鼠标浮出**（右下方 16px，靠边会自动翻到另一侧），内容是该格的区间、两家的 token / 次数 / tok/s，断点格则写空档起止与时长；图表下面只留一行固定摘要，不再把明细压在坐标轴底下。
 - **每日用量**：按北京时间切日、近 14 天，柱顶标当日 token 总量，USTC / Codex 各一根。
 - **每日平均 tok/s 与首 token**：双轴折线（左轴 tok/s、右轴首 token 秒），虚线是 14 天均值。两张每日图共用同一列宽与同一套左右留白，悬停任意一张都会同时高亮当天，并给出 token / tok/s / 首 token / 次数 / 费用。
 - **模型明细**与**可用额度**沿用原有排序和来源标注。
@@ -73,7 +73,7 @@ DSH 的 `prompt = inputTokens + cacheReadTokens + cacheWriteTokens`，网关单�
 
 新增 `series[].ustc_local`、`display_models`、`billing_seen`、`billing_freshness_basis` 和 `collection`。页面依此选择一致的展示口径。无账单时 `billing_age_min` 保留原有的哨兵值，`billing_seen=false`。`limits` 的记录字段保留，按 `provider` 区分 USTC 网关与 Codex 本机额度快照。历史统计字段继续供已有 API 调用方使用。
 
-`step`（1–86400 秒）决定 `short` 的格宽，`days`（1–400）决定 `daily` 的条数，两者超出范围或非数字返回 HTTP 400。`short` 形如 `{step,buckets,cells,gap_cells,gap_s,start,end,series[]}`：`buckets` 是格子数（≤ 60，折叠后可能更少），`gap_cells=15` 即 1/4 图宽，`gap_s` 是这个阈值对应的秒数。每个正常格子是 `{t,label,ustc,ustc_local,codex}`，每家带 `{total,n,tps}`；`tps` 是该格自己的加权速度（USTC 用 `t2−t1`，Codex 用上面那套轮次推算，没有就是 `null`）。断点格是 `{brk:true,gap_label,gap_s,from_label,to_label,t,label}`，三家用量恒为 0。`daily` 是 `{date,label,n,total,spend,tps,ttft_ms,ustc{total,n},codex{total,n}}` 的数组，`tps` 是当天 USTC 的加权速度、`ttft_ms` 是当天首 token 均值。`providers.X` 另加 `m15`。非法 `hours` 同样返回 400，存储暂时不可用时返回 503。
+`step`（1–86400 秒）决定 `short` 的格宽，`days`（1–400）决定 `daily` 的条数，两者超出范围或非数字返回 HTTP 400。`short` 形如 `{step,buckets,cells,gap_cells,gap_s,start,end,series[]}`：`buckets` 是格子数（≤ 60，折叠后可能更少），`gap_cells=12` 即 1/5 图宽，`gap_s` 是这个阈值对应的秒数。每个正常格子是 `{t,label,ustc,ustc_local,codex}`，每家带 `{total,n,tps}`；`tps` 是该格自己的加权速度（USTC 用 `t2−t1`，Codex 用上面那套轮次推算，没有就是 `null`）。断点格是 `{brk:true,gap_label,gap_s,from_label,to_label,t,label}`，三家用量恒为 0。`daily` 是 `{date,label,n,total,spend,tps,ttft_ms,ustc{total,n},codex{total,n}}` 的数组，`tps` 是当天 USTC 的加权速度、`ttft_ms` 是当天首 token 均值。`providers.X` 另加 `m15`。非法 `hours` 同样返回 400，存储暂时不可用时返回 503。
 
 ## Codex 速度（按轮次推算）
 
