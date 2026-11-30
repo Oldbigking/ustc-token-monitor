@@ -55,13 +55,13 @@ DSH 的 `prompt = inputTokens + cacheReadTokens + cacheWriteTokens`，网关单�
 
 输出速度只有一种口径：近 5 分钟加权速度（`Σcompletion / Σ(t2−t1)`，只算有生成时点的请求）。DSH 徽标、浮窗、网页卡片的「输出速度」共用同一个 `_current_speed()`，数字必须一致。优先用本机日志（实时、只含本机），本机日志在这个窗口没有数据才退回账单窗口，以免把别的机器的流量算成本机速度。近 5 分钟完全没有输出时，退回最后一个活跃 5 分钟窗口的速度（`last`），界面上标注「最后速度，N 分钟前」，不会只剩一个 `—`。
 
-在线模式用最近成功同步时间判断账单新鲜度。只读接入已有账单时以最新请求时间作为代理指标。超过 15 分钟时，首页 USTC 卡、趋势和模型表切到本机用量。USTC 额度来自在线模式的 `/key/info`。Codex 额度从本机 `event_msg / token_count` 的 `rate_limits` 快照提取，显示实际存在的窗口，到期后隐藏。网页内保留金额来源与停更说明。
+在线模式用最近成功同步时间判断账单新鲜度。只读接入已有账单时以最新请求时间作为代理指标。超过 15 分钟时，首页 USTC 卡、趋势和模型表切到本机用量。USTC 额度来自在线模式的 `/key/info`。Codex 额度优先**在线实时读取**：用本机 Codex 自己的登录凭据（`~/.codex/auth.json` 的 access_token）请求 `GET https://chatgpt.com/backend-api/codex/usage`，每 60 秒一次，卡片上写「实时 HH:MM」；凭据缺失、过期或网络失败时退回本机 `event_msg / token_count` 的 `rate_limits` 快照（写「记录 HH:MM」），超过 30 分钟没刷新成功就不再拿实时数据覆盖。设 `LLM_USAGE_CODEX_LIVE=0` 可完全关掉联网读取，只用日志快照。窗口按接口返回的 `limit_window_seconds` 换算，显示实际存在的窗口，到期后隐藏。
 
 ## 网页看板
 
 - **服务商卡片**：今日用量与金额、请求数、缓存命中率、近 1 小时用量、输出速度（近 5 分钟加权，空闲时退回最后速度）。
 - **近期用量与速度**：`细度` 可选 30 秒 / 1 分钟 / 5 分钟 / 15 分钟 / 30 分钟 / 1 小时。同一张图里，柱＝该格的 token（左轴，USTC / Codex 并排），折线＝该格的加权 tok/s（右轴，USTC 蓝实线、Codex 绿虚线）。最多 60 格（细度 30 分钟时正好铺满 24 小时，5 分钟时约 5 小时，这就是唯一的一张趋势图，原来的「24 小时趋势」柱图已删除）；窗口回到「上次活动」，**连空 12 格（＝ 1/5 图宽）以上就压成一个断点格**，格子里写 `16h15m` 这样的空档时长，折线在断点处断开。上面四个瓦片给出近 5 分钟、近 15 分钟、近 1 小时、今日的速度和用量（token / 次数）。悬停任一格，明细卡片**贴着鼠标浮出**（右下方 16px，靠边会自动翻到另一侧），内容是该格的区间、两家的 token / 次数 / tok/s，断点格则写空档起止与时长；图表下面只留一行固定摘要，不再把明细压在坐标轴底下。
-- **每日用量**：按北京时间切日、近 14 天，柱顶标当日 token 总量，USTC / Codex 各一根。
+- **每日用量**：按北京时间切日、近 14 天，柱顶不再标数字（数值看合计行与悬停明细），USTC / Codex 各一根。
 - **每日平均 tok/s 与首 token**：双轴折线（左轴 tok/s、右轴首 token 秒），虚线是 14 天均值。两张每日图共用同一列宽与同一套左右留白，悬停任意一张都会同时高亮当天，并给出 token / tok/s / 首 token / 次数 / 费用。
 - **模型明细**与**可用额度**沿用原有排序和来源标注。
 
@@ -71,7 +71,7 @@ DSH 的 `prompt = inputTokens + cacheReadTokens + cacheWriteTokens`，网关单�
 
 `GET /api/overview?hours=24&step=300&days=14` 保留 `generated_at`、`hours`、`billing_age_min`、`providers`、`models`、`series`、`reconcile`、`unbilled`、`coverage` 和 `limits`。四类 provider 照旧使用 `ustc`、`ustc-log`、`codex`、`other-gw`。兼容字段 `series[].ustc` 继续表示账单，`models` 继续返回各源合计排名。
 
-新增 `series[].ustc_local`、`display_models`、`billing_seen`、`billing_freshness_basis` 和 `collection`。页面依此选择一致的展示口径。无账单时 `billing_age_min` 保留原有的哨兵值，`billing_seen=false`。`limits` 的记录字段保留，按 `provider` 区分 USTC 网关与 Codex 本机额度快照。历史统计字段继续供已有 API 调用方使用。
+新增 `series[].ustc_local`、`display_models`、`billing_seen`、`billing_freshness_basis` 和 `collection`。页面依此选择一致的展示口径。无账单时 `billing_age_min` 保留原有的哨兵值，`billing_seen=false`。`limits` 的记录字段保留，按 `provider` 区分 USTC 网关与 Codex 额度（`source` 为 `live` 表示在线实时读取、`log` 表示本机日志快照；`plan` 是 Codex 套餐名）。`codex_quota` 说明本次用的哪一路（`source` / `at` / `error` / `miss`）。历史统计字段继续供已有 API 调用方使用。
 
 `step`（1–86400 秒）决定 `short` 的格宽，`days`（1–400）决定 `daily` 的条数，两者超出范围或非数字返回 HTTP 400。`short` 形如 `{step,buckets,cells,gap_cells,gap_s,start,end,series[]}`：`buckets` 是格子数（≤ 60，折叠后可能更少），`gap_cells=12` 即 1/5 图宽，`gap_s` 是这个阈值对应的秒数。每个正常格子是 `{t,label,ustc,ustc_local,codex}`，每家带 `{total,n,tps}`；`tps` 是该格自己的加权速度（USTC 用 `t2−t1`，Codex 用上面那套轮次推算，没有就是 `null`）。断点格是 `{brk:true,gap_label,gap_s,from_label,to_label,t,label}`，三家用量恒为 0。`daily` 是 `{date,label,n,total,spend,tps,ttft_ms,ustc{total,n},codex{total,n}}` 的数组，`tps` 是当天 USTC 的加权速度、`ttft_ms` 是当天首 token 均值。`providers.X` 另加 `m15`。非法 `hours` 同样返回 400，存储暂时不可用时返回 503。
 

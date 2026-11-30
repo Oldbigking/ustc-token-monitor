@@ -198,6 +198,38 @@ class Regression(unittest.TestCase):
         with patch.object(app.time, "time", return_value=now + 11):
             self.assertEqual([x["minutes"] for x in app.overview()["limits"]], [10080])
 
+    def test_codex_live_quota_parsing(self):
+        payload = {"plan_type": "promax", "rate_limit": {
+            "primary_window": {"used_percent": 65, "limit_window_seconds": 604800,
+                               "reset_at": 1796039797},
+            "secondary_window": {"used_percent": 12.5, "limit_window_seconds": 18000,
+                                 "reset_after_seconds": 600},
+        }}
+        items = app.codex_live_items(payload, 1796000000.0)
+        self.assertEqual([(x["slot"], x["minutes"], x["used_percent"]) for x in items],
+                         [("primary", 10080, 65), ("secondary", 300, 12.5)])
+        self.assertEqual(items[0]["resets_at"], 1796039797)
+        self.assertEqual(items[1]["resets_at"], 1796000600)     # 没给 reset_at 就用 reset_after 推
+        self.assertTrue(all(x["source"] == "live" and x["plan"] == "promax" for x in items))
+        self.assertEqual(app.codex_live_items({"rate_limit": {}}, 0), [])
+        self.assertEqual(app.codex_live_items({}, 0), [])
+        self.assertEqual(app.codex_live_items({"rate_limit": {"primary_window": {"used_percent": "x"}}}, 0), [])
+
+    def test_overview_prefers_live_codex_quota(self):
+        live_items = app.codex_live_items({"plan_type": "promax", "rate_limit": {
+            "primary_window": {"used_percent": 65, "limit_window_seconds": 604800,
+                               "reset_at": time.time() + 86400}}}, time.time())
+        state = {"at": time.time(), "items": live_items, "error": None, "missing": False}
+        with patch.object(app, "CODEX_LIVE", state):
+            data = app.overview()
+        codex = [x for x in data["limits"] if x["provider"] == "codex"]
+        self.assertEqual([x["used_percent"] for x in codex], [65])
+        self.assertEqual(data["codex_quota"]["source"], "live")
+        stale = {"at": time.time() - app.CODEX_LIVE_STALE - 1, "items": live_items,
+                 "error": "HTTPError", "missing": False}
+        with patch.object(app, "CODEX_LIVE", stale):
+            self.assertEqual(app.overview()["codex_quota"]["source"], "log")
+
     def test_summary_falls_back_to_last_speed_when_idle(self):
         now = time.time()
         ts = now - 3600                      # 最后一次调用在一小时前

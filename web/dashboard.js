@@ -559,6 +559,11 @@ const quotaTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", month: "numeric", day: "numeric",
   hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
+function quotaPlanName(plan) {
+  const names = { promax: "Pro Max", pro: "Pro", plus: "Plus", free: "Free", team: "Team", business: "Business", enterprise: "Enterprise" };
+  const key = String(plan || "").toLowerCase().replace(/[\s_-]+/g, "");
+  return names[key] || null;
+}
 function quotaWindow(item) {
   const minutes = item.minutes;
   if (!Number.isFinite(minutes)) return item.provider === "codex" ? "额度窗口" : item.bucket;
@@ -587,7 +592,8 @@ function renderQuota(limits) {
     wrap.className = "quota-item " + (item.provider === "codex" ? "codex" : "ustc");
     name.className = "quota-line";
     details.className = "quota-details";
-    const title = [item.provider === "codex" ? "Codex" : "USTC", quotaWindow(item)].filter(Boolean).join(" · ");
+    const title = [item.provider === "codex" ? "Codex" : "USTC", quotaWindow(item), quotaPlanName(item.plan)]
+      .filter(Boolean).join(" · ");
     const remaining = 100 - Math.max(0, Math.min(100, item.used_percent));
     set(heading, title);
     set(balance, "剩余 " + format(remaining) + "%");
@@ -595,7 +601,8 @@ function renderQuota(limits) {
     progress.value = remaining;
     progress.setAttribute("aria-label", title + " 剩余额度");
     const reset = quotaDate(item.resets_at), recorded = quotaDate(item.timestamp);
-    set(details, [reset && "重置 " + reset, recorded && "记录 " + recorded].filter(Boolean).join(" · "));
+    const stampLabel = item.source === "live" ? "实时 " : "记录 ";
+    set(details, [reset && "重置 " + reset, recorded && stampLabel + recorded].filter(Boolean).join(" · "));
     details.hidden = !details.textContent;
     name.append(heading, balance);
     wrap.append(name, progress, details);

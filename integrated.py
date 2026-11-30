@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
+import urllib.request
 
 HERE = Path(__file__).resolve().parent
 LEGACY_ROOT = HERE.parent / "ustc-token-monitor"
@@ -50,7 +51,7 @@ def _pick_data_dir():
 
 
 APP_DIR, DATA_DIR_FALLBACK = _pick_data_dir()
-APP_VERSION = "1.1.14"
+APP_VERSION = "1.1.15"
 DEFAULT_PORT = 8795
 DB = APP_DIR / "integrated.db"
 BILL_DB = APP_DIR / "usage.db"
@@ -270,8 +271,99 @@ def _read_codex_quota(c, now):
         for row in json.loads(windows):
             expires = row["resets_at"] or ts + min(60, row["minutes"] or 60) * 60
             if expires > now:
-                items.append({**row, "provider": "codex", "bucket": bucket, "timestamp": ts})
+                items.append({**row, "provider": "codex", "bucket": bucket, "timestamp": ts,
+                              "source": "log"})
     return items
+
+
+# Codex 在线额度：直接问 ChatGPT 后端（Codex 桌面/CLI 用的同一个接口），
+# 只读本机 Codex 自己的登录凭据；拿不到或请求失败就退回上面那套日志快照。
+CODEX_USAGE_URL = "https://chatgpt.com/backend-api/codex/usage"
+CODEX_LIVE_TTL = 60        # 两次请求的最小间隔（秒）
+CODEX_LIVE_STALE = 1800    # 超过这个时间没刷新成功，就不再拿它覆盖日志数据
+CODEX_LIVE_ENABLED = os.environ.get("LLM_USAGE_CODEX_LIVE", "1") != "0"
+CODEX_LIVE_RETRY = 300     # 失败后隔多久再试（凭据过期时不必每 60 秒打一次接口）
+CODEX_LIVE = {"at": None, "tried": None, "items": [], "error": None, "missing": True}
+
+
+def _codex_bearer():
+    """读 ~/.codex/auth.json 里的 access_token（严格本机，不外传）。"""
+    try:
+        raw = json.loads((Path(CODEX_HOME) / "auth.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, None
+    tokens = raw.get("tokens") if isinstance(raw, dict) else None
+    if not isinstance(tokens, dict):
+        return None, None
+    token = tokens.get("access_token")
+    if not isinstance(token, str) or len(token) < 40:
+        return None, None
+    account = tokens.get("account_id")
+    return token, account if isinstance(account, str) else None
+
+
+def codex_live_items(payload, now):
+    """把 /backend-api/codex/usage 的返回换成额度卡片条目（纯函数，单测直接喂数据）。"""
+    rate = payload.get("rate_limit") if isinstance(payload, dict) else None
+    if not isinstance(rate, dict):
+        return []
+    plan = payload.get("plan_type") if isinstance(payload.get("plan_type"), str) else None
+    items = []
+    for slot in ("primary", "secondary"):
+        window = rate.get(f"{slot}_window")
+        if not isinstance(window, dict):
+            continue
+        used = window.get("used_percent")
+        if type(used) not in (int, float) or not (0 <= used <= 10000):
+            continue
+        seconds = window.get("limit_window_seconds")
+        minutes = int(seconds // 60) if type(seconds) in (int, float) and seconds > 0 else None
+        reset = window.get("reset_at")
+        if type(reset) not in (int, float) or not (0 < reset < 253402300800):
+            after = window.get("reset_after_seconds")
+            reset = int(now + after) if type(after) in (int, float) and after >= 0 else None
+        items.append({
+            "provider": "codex", "bucket": "codex", "slot": slot,
+            "minutes": minutes, "resets_at": reset, "used_percent": used,
+            "timestamp": now, "source": "live", "plan": plan,
+        })
+    return items
+
+
+def refresh_codex_quota(force=False):
+    """问一次后端额度；任何异常都只记在 CODEX_LIVE['error']，不打断采集。"""
+    global CODEX_LIVE
+    now = time.time()
+    if not CODEX_LIVE_ENABLED:
+        return CODEX_LIVE
+    if not force and CODEX_LIVE["at"] and now - CODEX_LIVE["at"] < CODEX_LIVE_TTL:
+        return CODEX_LIVE
+    if not force and CODEX_LIVE["error"] and now - (CODEX_LIVE["tried"] or 0) < CODEX_LIVE_RETRY:
+        return CODEX_LIVE
+    token, account = _codex_bearer()
+    if not token:
+        CODEX_LIVE = {"at": None, "tried": now, "items": [], "error": None, "missing": True}
+        return CODEX_LIVE
+    request = urllib.request.Request(CODEX_USAGE_URL, headers={
+        "Authorization": f"Bearer {token}",
+        "chatgpt-account-id": account or "",
+        "Accept": "application/json",
+        "User-Agent": f"LLMUsageDashboard/{APP_VERSION}",
+    })
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            payload = json.loads(response.read(65536).decode("utf-8", "replace"))
+        items = codex_live_items(payload, now)
+        if not items:
+            raise ValueError("接口没有返回额度窗口")
+        CODEX_LIVE = {"at": now, "tried": now, "items": items, "error": None, "missing": False}
+    except Exception as exc:  # noqa: BLE001 - 网络/凭据/格式问题都只降级，不报错
+        if not CODEX_LIVE["error"]:
+            LOG.warning("Codex 在线额度读取失败：%s", exc)
+        else:
+            LOG.debug("Codex 在线额度仍未恢复：%s", exc)
+        CODEX_LIVE = {**CODEX_LIVE, "tried": now, "error": type(exc).__name__, "missing": False}
+    return CODEX_LIVE
 
 
 def sync_codex():
@@ -759,7 +851,17 @@ def _overview(c, hours, step, days):
             "codex": {"total": codex.get("total", 0), "n": codex.get("n", 0)},
         })
 
-    out["limits"] = [*LIMITS, *_read_codex_quota(c, now)]
+    codex_limits = _read_codex_quota(c, now)
+    live = CODEX_LIVE
+    if live["items"] and live["at"] and now - live["at"] < CODEX_LIVE_STALE:
+        codex_limits = live["items"]
+    out["limits"] = [*LIMITS, *codex_limits]
+    out["codex_quota"] = {
+        "source": "live" if codex_limits is live["items"] else "log",
+        "at": live["at"],
+        "miss": bool(live["missing"]),
+        "error": live["error"],
+    }
     errors = dict(state["errors"])
     if billing["error"]:
         errors["USTC 在线采集"] = billing["error"]
@@ -1370,14 +1472,18 @@ def main():
             else:
                 LOG.warning('settings.json 要求在线账单，但缺少 USTC_API_KEY；已回退本机模式')
 
-        def loop(task):
+        def loop(task, every=10):
             while True:
-                task()
-                time.sleep(10)
+                try:
+                    task()
+                except Exception:  # noqa: BLE001 - 采集线程不能因为一次失败就退出
+                    LOG.exception('采集循环异常')
+                time.sleep(every)
 
         with LocalServer(('127.0.0.1', args.port), Handler) as srv:
             url = f'http://127.0.0.1:{args.port}/'
             threading.Thread(target=loop, args=(lambda: sync_all(collector is not None),), daemon=True).start()
+            threading.Thread(target=loop, args=(refresh_codex_quota, 30), daemon=True).start()
             if collector:
                 threading.Thread(target=loop, args=(lambda: poll_billing(collector),), daemon=True).start()
             open_browser = bool(args.open)
