@@ -139,6 +139,12 @@ window.__ModuleLoader__.load({
 			const lastTps = last.tps;
 			const usingLast = !fresh && lastTps !== null && lastTps !== undefined;
 			const speed = tps !== null && tps !== undefined ? tps : (usingLast ? lastTps : null);
+			/* 总速度＝并发叠加（Σ输出 ÷ 并集生成秒）：和单对话速度并排显示 */
+			const totalRaw = fresh
+				? m5.tps_total
+				: (usingLast ? last.tps_total : null);
+			const totalTps = totalRaw !== null && totalRaw !== undefined ? totalRaw : null;
+			const totalShown = totalTps !== null && (speed === null || totalTps > speed + 0.05) ? totalTps : null;
 			const lastMin = last.age_s !== null && last.age_s !== undefined ? Math.max(1, Math.round(last.age_s / 60)) : null;
 			const budget = (data && data.budgets && data.budgets[0]) || null;
 			const idleMin = idle !== null && idle !== undefined ? Math.floor(idle / 60) : null;
@@ -154,7 +160,9 @@ window.__ModuleLoader__.load({
 						"点击唤起桌面浮窗（Shift/右键 打开看板）",
 						"最近 5 分钟窗口 " + (m5.start_local || "–") + "–" + (m5.end_local || "–") +
 							"（末次调用 " + (m5.last_call_local || "–") + "）",
-						"平均 " + (tps ? tps.toFixed(1) : "–") + " tok/s（加权，" + (m5.req || 0) + " 次）",
+						"平均 " + (tps ? tps.toFixed(1) : "–") + " tok/s（单对话加权，" + (m5.req || 0) + " 次）",
+						"总速度 " + (totalShown !== null ? totalShown.toFixed(1) : (totalTps !== null ? totalTps.toFixed(1) : "–")) +
+							" tok/s（并发叠加：Σ输出 ÷ 并集生成秒）",
 						usingLast ? "最后速度 " + lastTps.toFixed(1) + " tok/s（" + (lastMin === null ? "?" : lastMin) + " 分钟前的那次输出）" : "",
 						fresh ? "" : "最近 " + (idleMin === null ? "?" : idleMin) + " 分钟没有新调用，显示的是最后活跃窗口",
 						"5m 用量 " + fmt(m5.total) + " token",
@@ -190,6 +198,10 @@ window.__ModuleLoader__.load({
 					{ style: value },
 					ok && speed ? (usingLast ? "~" : "") + speed.toFixed(1) : "–",
 				),
+				totalShown !== null
+					? React.createElement("span", { style: { opacity: 0.55, fontWeight: 600, fontVariantNumeric: "tabular-nums" } },
+						"→" + totalShown.toFixed(1))
+					: null,
 				React.createElement("span", null, "tok/s"),
 				React.createElement("span", { style: { opacity: 0.35 } }, "·"),
 				tailLabel ? React.createElement("span", null, tailLabel) : null,

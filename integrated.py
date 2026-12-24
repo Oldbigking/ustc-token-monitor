@@ -51,7 +51,7 @@ def _pick_data_dir():
 
 
 APP_DIR, DATA_DIR_FALLBACK = _pick_data_dir()
-APP_VERSION = "1.1.16"
+APP_VERSION = "1.1.17"
 DEFAULT_PORT = 8795
 DB = APP_DIR / "integrated.db"
 BILL_DB = APP_DIR / "usage.db"
@@ -528,9 +528,69 @@ def _current_speed(c, now):
     return None, None
 
 
+def _speed_total(c, provider, lo, hi):
+    """并发叠加的总速度：Σ输出 token ÷ 并集生成秒（重叠的会话时间只算一遍）。
+
+    单对话口径是 Σ输出 ÷ Σ生成秒；两路并发时它大约只等于一路的速度，
+    这里给同一窗口里所有会话一起产出的总吞吐，和单对话口径并排显示。
+    """
+    try:
+        rows = c.execute(
+            """select t1, t2, completion from events
+               where provider=? and t1 is not null and t2>t1 and ts>=?""",
+            (provider, lo)).fetchall()
+    except sqlite3.Error:
+        return None
+    spans, tokens = [], 0
+    for t1, t2, co in rows:
+        a, b = max(float(t1), lo), min(float(t2), hi)
+        if b > a:
+            spans.append((a, b))
+            tokens += int(co or 0)
+    if not spans:
+        return None
+    spans.sort()
+    merged = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    union = sum(b - a for a, b in merged)
+    return round(tokens / union, 2) if union >= 0.05 else None
+
+
 # 近期用量图的格子数与空档折叠阈值（60 格里的 12 格 ＝ 1/5 图表宽度）
 SHORT_CELLS = 60
 GAP_CELLS = 12
+
+
+def _codex_speed(c, since, until=None):
+    """Codex 的输出速度（按轮次推算）：Σ输出 token ÷ Σ生成秒，数据来自 codex_speed 表。
+
+    Codex 日志没有单次请求的起止时间，速度只能在每轮 task_complete 时算好落表；
+    卡片、浮窗、徽标和图表那条虚线都取这一张表，口径才对得上。
+    """
+    sql = "select coalesce(sum(completion),0) co, coalesce(sum(seconds),0) sec from codex_speed where ts>=?"
+    args = [since]
+    if until is not None:
+        sql += " and ts<=?"
+        args.append(until)
+    try:
+        r = c.execute(sql, args).fetchone()
+    except sqlite3.Error:
+        return None
+    return round(r["co"] / r["sec"], 2) if r["sec"] else None
+
+
+def _codex_last_speed(c, now):
+    """最后一个有轮次结束的 5 分钟窗口速度，供空闲时回退显示。"""
+    end = c.execute("select max(ts) from codex_speed").fetchone()[0]
+    if not end:
+        return {"tps": None, "req": 0, "age_s": None, "at": None}
+    r = c.execute("select count(*) n from codex_speed where ts>=? and ts<=?", (end - 299, end)).fetchone()
+    return {"tps": _codex_speed(c, end - 299, end), "req": r["n"],
+            "age_s": max(0.0, now - end), "at": end}
 
 
 def _codex_speed_map(c, start, step, count):
@@ -655,7 +715,7 @@ def _overview(c, hours, step, days):
             if best is None or mark > best[0]:
                 best = (mark, prov)
         if best is None:
-            return {"tps": None, "req": 0, "age_s": None, "at": None}
+            return {"tps": None, "tps_total": None, "req": 0, "age_s": None, "at": None}
         end, prov = best
         r = c.execute(
             """select coalesce(sum(completion),0) co, coalesce(sum(t2-t1),0) dt, count(*) n
@@ -663,16 +723,23 @@ def _overview(c, hours, step, days):
             (prov, end - 299, end)).fetchone()
         return {
             "tps": round(r["co"] / r["dt"], 2) if r["dt"] else None,
+            "tps_total": _speed_total(c, prov, end - 299, end),
             "req": r["n"],
             "age_s": max(0.0, now - end),
             "at": end,
         }
 
     out["providers"]["ustc"]["last"] = last_speed(("ustc", "ustc-log"))
-    out["providers"]["codex"]["last"] = last_speed(("codex",))
+    out["providers"]["codex"]["last"] = _codex_last_speed(c, now)
     speed, speed_source = _current_speed(c, now)
     out["providers"]["ustc"]["m5"]["tps"] = speed
+    out["providers"]["ustc"]["m5"]["tps_total"] = (
+        _speed_total(c, speed_source, now - 300, now) if speed_source else None)
     out["providers"]["ustc"]["speed_source"] = speed_source
+    # Codex 的 tps 走按轮次推算那张表，不然卡片/浮窗/徽标一直是「—」，只有图表上有数
+    for name, lower in (("m5", now - 300), ("m15", now - 900), ("hour1", now - 3600),
+                        ("today", day0), ("window", since)):
+        out["providers"]["codex"][name]["tps"] = _codex_speed(c, lower)
 
     def model_rows(extra="", params=()):
         return [dict(r) for r in c.execute(
@@ -991,7 +1058,9 @@ def summary(now=None):
                           (pick, end - 299, end)).fetchone()
             if not r['dt']:
                 return None
-            return {'tps': round(r['co'] / r['dt'], 2), 'req': r['n'],
+            return {'tps': round(r['co'] / r['dt'], 2),
+                    'tps_total': _speed_total(c, pick, end - 299, end),
+                    'req': r['n'],
                     'age_s': max(0.0, now - end), 'at_local': hhmm(end)}
 
         last = last_speed()
@@ -1000,6 +1069,7 @@ def summary(now=None):
             'ok': True, 'generated_at': now, 'source': prov,
             'h1': {'total': h1['total'], 'req': h1['n'], 'tps': h1['tps']},
             'm5': {'total': m5['total'], 'req': m5['n'], 'tps': speed,
+                   'tps_total': _speed_total(c, speed_source, now - 300, now) if speed_source else None,
                    'idle_s': now - m5['last'] if m5['last'] else None,
                    'start_local': hhmm(now - 300), 'end_local': hhmm(now),
                    'last_call_local': hhmm(m5['last'])},

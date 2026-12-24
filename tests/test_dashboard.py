@@ -366,6 +366,27 @@ class Regression(unittest.TestCase):
         # 用量没被重复计算，短时里的 token 总量仍是三条记录之和
         self.assertEqual(sum(cell["codex"]["total"] for cell in data["short"]["series"]), 1500)
 
+    def test_codex_speed_in_cards_and_last(self):
+        now = time.time()
+        with closing(app.connect()) as c, c:
+            c.execute("insert into codex_speed values ('t1', ?, 1000, 25.0)", (now - 40,))
+            c.execute("insert into codex_speed values ('t2', ?, 500, 25.0)", (now - 80,))
+        with patch.object(app.time, "time", return_value=now):
+            data = app.overview(24, 300, 14)
+        codex = data["providers"]["codex"]
+        self.assertAlmostEqual(codex["m5"]["tps"], 30.0, places=2)
+        self.assertAlmostEqual(codex["today"]["tps"], 30.0, places=2)
+        self.assertAlmostEqual(codex["last"]["tps"], 30.0, places=2)   # 空闲时退回最后窗口
+        self.assertEqual(codex["last"]["req"], 2)
+        self.assertAlmostEqual(codex["last"]["age_s"], 40.0, places=1)
+        # 没有轮次数据时保持 None，不伪造速度
+        with closing(app.connect()) as c, c:
+            c.execute("delete from codex_speed")
+        with patch.object(app.time, "time", return_value=now + 100000):
+            bare = app.overview(24, 300, 14)["providers"]["codex"]
+        self.assertIsNone(bare["m5"]["tps"])
+        self.assertIsNone(bare["last"]["tps"])
+
     def test_dashboard_open_reuses_existing_window(self):
         app.DASH_STATE.update(opened_at=0.0, action=None)
         opened = []

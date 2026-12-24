@@ -99,7 +99,9 @@ function renderCards(data) {
     // 与徽标、浮窗同一口径：近 5 分钟加权速度，空闲时退回最后一次的速度
     const rate = m5?.tps ?? last?.tps ?? today.tps;
     show("speed", Number.isFinite(rate) ? format(rate) + " tok/s" : dash);
-    id(key + "-speed").title = "近 5 分钟加权输出速度";
+    id(key + "-speed").title = key === "codex"
+      ? "按轮次推算（轮次结束时更新）：Σ 输出 token ÷ Σ 生成秒"
+      : "近 5 分钟加权输出速度";
   }
   const age = duration(data.billing_age_min);
   id("ustc-state").className = "badge" + (estimated ? (local ? " neutral" : " warn") : "");

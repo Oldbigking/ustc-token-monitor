@@ -45,15 +45,15 @@ release/               打包好的 win-x64 发布包
 
 ## 置顶悬浮窗
 
-启动后默认只显示置顶浮窗，不开浏览器。网页从浮窗的「看板 ↗」按钮或右键菜单「打开网页看板」进入。浮窗把 USTC 和 Codex 上下排成两块：每块先给速率（与徽标同口径的近 5 分钟加权 tok/s，空闲时退回最后一次的速度），再一排铺开近 5 分钟、近 1 小时、今日 token 数；USTC 那格是今日金额、来源（账单 / 本机计算 / 本机 · 停更）写在标题右侧，Codex 那格是剩余额度。标题栏的「全部 / USTC / Codex」是选项栏，选单个服务商时只留那一块，四列数字仍铺满整个浮窗。选择写进 `widget.json`，下次启动沿用。拖动标题栏可定位，窗口记住位置。从网页的「悬浮窗」按钮可唤回已隐藏的浮窗。右键可重置位置或退出程序。要浏览器随启动一起打开用 `--open`；只开网页不要浮窗用 `--no-widget`；浮窗不可用时自动改为打开网页。
+启动后默认只显示置顶浮窗，不开浏览器。网页从浮窗的「看板 ↗」按钮或右键菜单「打开网页看板」进入。浮窗把 USTC 和 Codex 上下排成两块：每块先给速率（与徽标同口径：近 5 分钟加权 tok/s，USTC 并排跟一个 `→总速度`，空闲时退回最后一次的速度），再一排铺开近 5 分钟、近 1 小时、今日 token 数；USTC 那格是今日金额、来源（账单 / 本机计算 / 本机 · 停更）写在标题右侧，Codex 那格是剩余额度。标题栏的「全部 / USTC / Codex」是选项栏，选单个服务商时只留那一块，四列数字仍铺满整个浮窗。选择写进 `widget.json`，下次启动沿用。拖动标题栏可定位，窗口记住位置。从网页的「悬浮窗」按钮可唤回已隐藏的浮窗。右键可重置位置或退出程序。要浏览器随启动一起打开用 `--open`；只开网页不要浮窗用 `--no-widget`；浮窗不可用时自动改为打开网页。
 
 ## 统计口径
 
 网关账单覆盖同一把 key 在所有机器和客户端的请求。账单不可用时，页面标注 USTC 本机用量和计算金额。
 
-DSH 的 `prompt = inputTokens + cacheReadTokens + cacheWriteTokens`，网关单价为 2 / 0.2 / 2 元每百万 tokens，分别对应未缓存输入、缓存读写和输出。本机金额按价格表计算，缺失或无效时报出提示并按同一内置单价计算。Codex 金额始终为 `null`，输出速度在日志无生成时点时也为 `null`。其它网关的本机记录保留在 `other-gw`，与 USTC 对账隔离。
+DSH 的 `prompt = inputTokens + cacheReadTokens + cacheWriteTokens`，网关单价为 2 / 0.2 / 2 元每百万 tokens，分别对应未缓存输入、缓存读写和输出。本机金额按价格表计算，缺失或无效时报出提示并按同一内置单价计算。Codex 金额始终为 `null`；输出速度按轮次推算（`codex_speed` 表），卡片、浮窗、图表用的是同一份数据，没有轮次结束时才显示 `—`。其它网关的本机记录保留在 `other-gw`，与 USTC 对账隔离。
 
-输出速度只有一种口径：近 5 分钟加权速度（`Σcompletion / Σ(t2−t1)`，只算有生成时点的请求）。DSH 徽标、浮窗、网页卡片的「输出速度」共用同一个 `_current_speed()`，数字必须一致。优先用本机日志（实时、只含本机），本机日志在这个窗口没有数据才退回账单窗口，以免把别的机器的流量算成本机速度。近 5 分钟完全没有输出时，退回最后一个活跃 5 分钟窗口的速度（`last`），界面上标注「最后速度，N 分钟前」，不会只剩一个 `—`。
+输出速度的主口径是近 5 分钟加权速度（`Σcompletion / Σ(t2−t1)`，只算有生成时点的请求），DSH 徽标、浮窗、网页卡片的「输出速度」共用同一个 `_current_speed()`，数字必须一致。徽标和浮窗还会在这个数右边并排显示**并发叠加的总速度**（`tps_total`：`Σcompletion ÷ 并集生成秒`，多路会话时间重叠只算一遍；没有并发、总速度≈单个时不显示箭头）。优先用本机日志（实时、只含本机），本机日志在这个窗口没有数据才退回账单窗口，以免把别的机器的流量算成本机速度。近 5 分钟完全没有输出时，退回最后一个活跃 5 分钟窗口的速度（`last`），界面上标注「最后速度，N 分钟前」，不会只剩一个 `—`。
 
 在线模式用最近成功同步时间判断账单新鲜度。只读接入已有账单时以最新请求时间作为代理指标。超过 15 分钟时，首页 USTC 卡、趋势和模型表切到本机用量。USTC 额度来自在线模式的 `/key/info`（和账单接口 `/spend/logs/v2` 是两条路：账单被拒时额度照样刷新）。Codex 额度优先**在线实时读取**：用本机 Codex 自己的登录凭据（`~/.codex/auth.json` 的 access_token）请求 `GET https://chatgpt.com/backend-api/codex/usage`，每 60 秒一次，卡片上写「实时 HH:MM」；凭据缺失、过期或网络失败时退回本机 `event_msg / token_count` 的 `rate_limits` 快照（写「记录 HH:MM」），超过 30 分钟没刷新成功就不再拿实时数据覆盖。设 `LLM_USAGE_CODEX_LIVE=0` 可完全关掉联网读取，只用日志快照。窗口按接口返回的 `limit_window_seconds` 换算，显示实际存在的窗口，到期后隐藏。
 
@@ -79,7 +79,7 @@ DSH 的 `prompt = inputTokens + cacheReadTokens + cacheWriteTokens`，网关单�
 
 Codex 的 rollout 不写单次请求的起止时间，只写：每轮 `task_complete` 的 `duration_ms`、`time_to_first_token_ms`、`started_at` / `completed_at`，每次模型调用一条 `token_usage_record`（带该轮累计 `output_tokens`），以及工具项的 `duration`。所以整轮生成时间 = `duration_ms − 首 token − 工具耗时 − (调用次数−1)×首 token/2`（后续调用的 prefill 按首 token 的一半估），速度 = 整轮输出 token ÷ 生成时间，按轮次结束时刻落进 `codex_speed` 表。
 
-校验口径：无工具调用的轮次（分母只有 `duration_ms − 首 token`，最干净）实测 45.6 / 51.2 / 51.2 / 49.2 tok/s，有工具轮次中位 46 tok/s，两者一致，所以这个推算可用。它衡量的是生成速度、不含工具等待，但每次调用的 prefill 只能估，**比网关口径粗**：因此只用来画图（图例写明「按轮次推算」、折线用虚线），不写进顶部卡片、浮窗和徽标；某一格没有轮次结束就不画点，整张图一个点都没有就整条 Codex 线不出现。
+校验口径：无工具调用的轮次（分母只有 `duration_ms − 首 token`，最干净）实测 45.6 / 51.2 / 51.2 / 49.2 tok/s，有工具轮次中位 46 tok/s，两者一致，所以这个推算可用。它衡量的是生成速度、不含工具等待，但每次调用的 prefill 只能估，**比网关口径粗**：因此只用来画图和 Codex 卡片的「输出速度」（轮次结束才更新，空闲时退回最后一轮的速度），不写进 USTC 的账单口径；某一格没有轮次结束就不画点，整张图一个点都没有就整条 Codex 线不出现。
 
 ## 打开看板只留一个窗口
 
@@ -92,7 +92,7 @@ Codex 的 rollout 不写单次请求的起止时间，只写：每轮 `task_comp
 
 ## DSH 右上角徽标（插件）
 
-聊天窗口右上角的 `⚡ xx tok/s · 5m 1.2M` 来自 `plugin/` 这个 DSH 插件。它和看板是两件事：**看板（exe + 网页）不产生任何 DSH 界面元素**，徽标必须靠插件注入。
+聊天窗口右上角的 `⚡ 52.4→85.2 tok/s · 5m 1.2M`（单个对话 → 并发叠加总速度）来自 `plugin/` 这个 DSH 插件。它和看板是两件事：**看板（exe + 网页）不产生任何 DSH 界面元素**，徽标必须靠插件注入。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1              # 装进 desktop profile
@@ -106,7 +106,7 @@ powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Uninstall   # 卸
 - 浏览器端 `lib/client.js`：每 5 秒取一次 summary 画徽标；点徽标唤起浮窗，右键/Shift 点打开看板。代理不通时回退直连 `127.0.0.1:8795`。
 - 下面的 HTTP 接口就是给它的契约，也是给旧调用方保留的兼容层。
 
-- `GET /api/summary` 返回旧徽标契约 `h1{total,req,tps}`、`m5{total,req,tps,idle_s,start_local,end_local,last_call_local}`、`day{total,req,spend}`、`ttft_ms`、`budgets[]`，另加 `last{tps,req,age_s,at_local}`。近 5 分钟、近 1 小时与速度取本机日志（实时），金额优先取账单真值，账单停更超过 15 分钟时按单价表计算；`budgets` 现为空数组。
+- `GET /api/summary` 返回旧徽标契约 `h1{total,req,tps}`、`m5{total,req,tps,tps_total,idle_s,start_local,end_local,last_call_local}`、`day{total,req,spend}`、`ttft_ms`、`budgets[]`，另加 `last{tps,req,age_s,at_local}`。近 5 分钟、近 1 小时与速度取本机日志（实时），金额优先取账单真值，账单停更超过 15 分钟时按单价表计算；`budgets` 现为空数组。
 - 空闲时不再只剩「— tok/s」：近 5 分钟没有输出时，徽标退回 `last.tps`（最后一个有输出的 5 分钟窗口的速度，账单和本机日志里挑更近的那份），悬停显示「最后速度，N 分钟前」，右侧仍是「Nm 前」。浮窗的速率同理。无任何计时记录（如 Codex 不写生成时点）才显示 `—`。
 - `POST /api/widget/open` 唤回置顶浮窗，`POST /api/dashboard/open` 在默认浏览器打开看板。两者只接受本机 `Host`；不带 `Origin` 的请求视为本机插件服务端转发，带 `Origin` 时只放行 `127.0.0.1` / `localhost`。
 

@@ -1,5 +1,11 @@
 # 变更记录
 
+## 1.1.17
+
+- 修 Codex 的 tok/s 只有图表有、卡片/浮窗/徽标一直是「—」：`overview` 的 `providers.codex.{m5,m15,hour1,today,window}.tps` 和 `providers.codex.last` 现在都取按轮次推算的 `codex_speed` 表（Σ 输出 token ÷ Σ 生成秒），和图上那条虚线同一口径；空闲时退回最后一轮的速度。
+- 没有轮次结束时仍是 `null`（不伪造速度）；Codex 卡片的「输出速度」悬停说明改成「按轮次推算（轮次结束时更新）」。
+- DSH 徽标和浮窗对 USTC 并排显示「单个对话 → 并发叠加总速度」：新增 `tps_total`（`Σ输出 ÷ 并集生成秒`，多路会话重叠的时间只算一遍，`/api/summary` 的 `m5`、`last` 和 `/api/overview` 的 `providers.ustc.m5`、`last` 都带）。没有并发时总速度≈单个，不显示箭头。实测近 5 分钟 50.9 → 85.2 tok/s（并发约 1.7 倍）。
+
 ## 1.1.16
 
 - 采集异常不再只说「拉取失败，请检查网络、密钥或数据目录」，而是把平台返回的原因写出来，例如 `USTC 在线采集 · 平台返回 403（Key 无权调用这个接口）`。网关可能只放行 `['llm_api_routes', '/key/info']` 而拒绝 `/spend/logs/v2`，这种情况下账单会停更，看板自动切到本机日志口径。

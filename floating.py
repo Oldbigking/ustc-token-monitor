@@ -66,12 +66,19 @@ def project(data):
         view = data["providers"][provider]
         today, hour = view["today"], view["hour1"]
         m5 = view.get("m5") or {}
+        last = view.get("last") or {}
         # 与 DSH 徽标同一口径：近 5 分钟加权速度，空闲时退回最后一次的速度
         speed = m5.get("tps")
+        total = m5.get("tps_total")
         if speed is None:
-            speed = (view.get("last") or {}).get("tps")
+            speed = last.get("tps")
+            total = last.get("tps_total")
+        # 只有 USTC 显示「单个对话 → 并发叠加总速度」；没并发时总速度≈单个，就不显示箭头
+        if provider != "ustc" or total is None or speed is None or total <= speed + 0.05:
+            total = None
         columns[provider] = {
             "tps": f"{speed:.1f}" if speed is not None else "—",
+            "tps_total": f"→{total:.1f}" if total is not None else "",
             "m5": metric(m5.get("total")),
             "h1": metric(hour["total"]),
             "today": metric(today["total"]),
@@ -205,6 +212,8 @@ class UsageWidget:
         rate_row.pack(fill="x", padx=13, pady=(1, 2))
         cells["tps"] = self.label(rate_row, "—", size=17, numeric=True, bold=True)
         cells["tps"].pack(side="left")
+        cells["tps_total"] = self.label(rate_row, "", size=11, fg=MUTED, numeric=True, bold=True)
+        cells["tps_total"].pack(side="left", padx=(4, 0), pady=(6, 0))
         self.label(rate_row, " tok/s（5 分钟）", size=8, fg=MUTED).pack(side="left", pady=(7, 0))
 
         # 四列等分铺满，单看一个服务商时也是整窗宽度
@@ -306,6 +315,9 @@ class UsageWidget:
                     cells[key].configure(text=value)
             if cells["tps"].cget("text") != fields["tps"]:
                 cells["tps"].configure(text=fields["tps"])
+            total_text = fields.get("tps_total", "")
+            if cells["tps_total"].cget("text") != total_text:
+                cells["tps_total"].configure(text=total_text)
             cells["tag"].configure(text=fields["tag"], fg=AMBER if fields["stale"] else MUTED)
 
     def tick(self):
