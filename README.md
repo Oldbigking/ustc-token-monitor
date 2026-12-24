@@ -1,6 +1,6 @@
 # LLM 用量看板
 
-集成 USTC 网关账单、本机 DSH 和本机 Codex。默认直接采集两种本机日志，也可只读导入已有 USTC `usage.db`，或显式启用在线账单采集。
+集成 USTC 网关账单、本机 DSH 和本机 Codex。默认只用本机账本：采集 DSH / Codex 日志，金额和 3h / 12h 额度条都按单价表算，不联网、不导入账单；要网关账单就显式启用在线采集。
 
 ## 目录结构
 
@@ -36,10 +36,10 @@ release/               打包好的 win-x64 发布包
 
 源码目录下运行 `python -m pip install zstandard==0.25.0`，然后运行 `python integrated.py`。启动后默认只弹出置顶浮窗，点浮窗上的「看板 ↗」打开网页；加 `--open` 可以让浏览器同时打开 `http://127.0.0.1:8795/`，可用 `--port 9000` 改端口。源码目录是自包含的：`integrated.py`、`floating.py`、`sources/`、`monitor.py`、`prices.json` 都在同一个目录里，不再依赖相邻的旧监测器目录。Windows x64 便携版完整解压后双击 `LLMUsageDashboard.exe`。
 
-- `--source local` 是默认模式，直接采集本机日志并可同时只读导入已有账单，无需凭证。
-- 源码版默认只读导入同目录下已有的 `usage.db`。任意版本可用 `LLM_USAGE_USTC_DB` 指向已有库。
-- `--source both` 在本机采集之外请求 USTC。沿用现有监测器的 `USTC_API_KEY` / DSH 凭证配置。本应用在线账单存放在自己的 `usage.db`。
-- 数据目录的 `settings.json` 可固定采集模式，例如 `{"source": "both"}`；命令行 `--source` 优先。要求在线账单但缺凭证时，只回退本机模式并记一条 WARNING，不会启动失败。
+- `--source local` 是默认模式，**纯本机账本**：直接采集本机日志，无需凭证，不联网、不导入旧账单。金额和 3h / 12h 额度条都按本机 DSH 日志 × 单价表算，所以不会出现「采集异常」或「账单停更」，状态写「本机计算」。
+- 本机模式想导入已有 `usage.db`（只读）：设 `LLM_USAGE_IMPORT_BILLS=1` 或 `settings.json` 里 `"import_bills": true`；任意版本可用 `LLM_USAGE_USTC_DB` 指向已有库（随 `--source both` 导入）。
+- `--source both` 在本机采集之外请求 USTC 网关账单与 `/key/info` 额度。沿用现有监测器的 `USTC_API_KEY` / DSH 凭证配置。本应用在线账单存放在自己的 `usage.db`。
+- 数据目录的 `settings.json` 可固定采集模式，例如 `{"source": "local", "import_bills": false}`；命令行 `--source` 优先。要求在线账单但缺凭证时，只回退本机模式并记一条 WARNING，不会启动失败。
 - 应用数据默认存放在 `%LOCALAPPDATA%\LLMUsageDashboard`；该目录不可写（只读配置、受限账户、便携介质）时自动改用程序旁的 `data\`，启动日志会写明实际目录。可用 `LLM_USAGE_DATA_DIR` 指定。源码版在应用目录尚无派生库时，以 SQLite backup 从旧源码目录迁移 `integrated.db`，旧文件保留。
 - DSH 和 Codex 文件位置可分别用 `USTC_TOKEN_DSH_ROOT` 和 `LLM_USAGE_CODEX_HOME` 覆盖。价格表使用同目录或包内的 `prices.json`，可用 `USTC_TOKEN_PRICES` 覆盖。
 
@@ -55,7 +55,7 @@ DSH 的 `prompt = inputTokens + cacheReadTokens + cacheWriteTokens`，网关单�
 
 输出速度的主口径是近 5 分钟加权速度（`Σcompletion / Σ(t2−t1)`，只算有生成时点的请求），DSH 徽标、浮窗、网页卡片的「输出速度」共用同一个 `_current_speed()`，数字必须一致。徽标和浮窗还会在这个数右边并排显示**并发叠加的总速度**（`tps_total`：`Σcompletion ÷ 并集生成秒`，多路会话时间重叠只算一遍；没有并发、总速度≈单个时不显示箭头）。优先用本机日志（实时、只含本机），本机日志在这个窗口没有数据才退回账单窗口，以免把别的机器的流量算成本机速度。近 5 分钟完全没有输出时，退回最后一个活跃 5 分钟窗口的速度（`last`），界面上标注「最后速度，N 分钟前」，不会只剩一个 `—`。
 
-在线模式用最近成功同步时间判断账单新鲜度。只读接入已有账单时以最新请求时间作为代理指标。超过 15 分钟时，首页 USTC 卡、趋势和模型表切到本机用量。USTC 额度来自在线模式的 `/key/info`（和账单接口 `/spend/logs/v2` 是两条路：账单被拒时额度照样刷新）。Codex 额度优先**在线实时读取**：用本机 Codex 自己的登录凭据（`~/.codex/auth.json` 的 access_token）请求 `GET https://chatgpt.com/backend-api/codex/usage`，每 60 秒一次，卡片上写「实时 HH:MM」；凭据缺失、过期或网络失败时退回本机 `event_msg / token_count` 的 `rate_limits` 快照（写「记录 HH:MM」），超过 30 分钟没刷新成功就不再拿实时数据覆盖。设 `LLM_USAGE_CODEX_LIVE=0` 可完全关掉联网读取，只用日志快照。窗口按接口返回的 `limit_window_seconds` 换算，显示实际存在的窗口，到期后隐藏。
+在线模式用最近成功同步时间判断账单新鲜度。只读接入已有账单时以最新请求时间作为代理指标。超过 15 分钟时，首页 USTC 卡、趋势和模型表切到本机用量。默认的本机账本模式（`local`）不读网关账单、不导入旧库，全程用本机口径，不会进这个「账单停更」判断。USTC 额度来自在线模式的 `/key/info`（和账单接口 `/spend/logs/v2` 是两条路：账单被拒时额度照样刷新）。Codex 额度优先**在线实时读取**：用本机 Codex 自己的登录凭据（`~/.codex/auth.json` 的 access_token）请求 `GET https://chatgpt.com/backend-api/codex/usage`，每 60 秒一次，卡片上写「实时 HH:MM」；凭据缺失、过期或网络失败时退回本机 `event_msg / token_count` 的 `rate_limits` 快照（写「记录 HH:MM」），超过 30 分钟没刷新成功就不再拿实时数据覆盖。设 `LLM_USAGE_CODEX_LIVE=0` 可完全关掉联网读取，只用日志快照。窗口按接口返回的 `limit_window_seconds` 换算，显示实际存在的窗口，到期后隐藏。
 
 ## 网页看板
 
@@ -71,7 +71,7 @@ DSH 的 `prompt = inputTokens + cacheReadTokens + cacheWriteTokens`，网关单�
 
 `GET /api/overview?hours=24&step=300&days=14` 保留 `generated_at`、`hours`、`billing_age_min`、`providers`、`models`、`series`、`reconcile`、`unbilled`、`coverage` 和 `limits`。四类 provider 照旧使用 `ustc`、`ustc-log`、`codex`、`other-gw`。兼容字段 `series[].ustc` 继续表示账单，`models` 继续返回各源合计排名。
 
-新增 `series[].ustc_local`、`display_models`、`billing_seen`、`billing_freshness_basis` 和 `collection`。页面依此选择一致的展示口径。无账单时 `billing_age_min` 保留原有的哨兵值，`billing_seen=false`。`limits` 的记录字段保留，按 `provider` 区分 USTC 网关与 Codex 额度（`source` 为 `live` 表示在线实时读取、`log` 表示本机日志快照；`plan` 是 Codex 套餐名）。`codex_quota` 说明本次用的哪一路（`source` / `at` / `error` / `miss`）。历史统计字段继续供已有 API 调用方使用。
+新增 `series[].ustc_local`、`display_models`、`billing_seen`、`billing_freshness_basis` 和 `collection`。页面依此选择一致的展示口径。无账单时 `billing_age_min` 保留原有的哨兵值，`billing_seen=false`。`limits` 的记录字段保留，按 `provider` 区分 USTC 额度与 Codex 额度（`source` 为 `live` 表示在线实时读取、`local` 表示本机账本算的 USTC 3h/12h、`log` 表示 Codex 本机日志快照；`plan` 是 Codex 套餐名）。`local_only` 表示当前是纯本机账本模式（没有用网关账单）。本机模式的 USTC 额度条：窗口按北京时间 0 点对齐，`used_percent = 窗口内本机金额 ÷ 预算上限`，默认 30 / 70 元，可用 `LLM_USAGE_USTC_BUDGETS="3h=30,12h=70"` 覆盖。`codex_quota` 说明本次用的哪一路（`source` / `at` / `error` / `miss`）。历史统计字段继续供已有 API 调用方使用。
 
 `step`（1–86400 秒）决定 `short` 的格宽，`days`（1–400）决定 `daily` 的条数，两者超出范围或非数字返回 HTTP 400。`short` 形如 `{step,buckets,cells,gap_cells,gap_s,start,end,series[]}`：`buckets` 是格子数（≤ 60，折叠后可能更少），`gap_cells=12` 即 1/5 图宽，`gap_s` 是这个阈值对应的秒数。每个正常格子是 `{t,label,ustc,ustc_local,codex}`，每家带 `{total,n,tps}`；`tps` 是该格自己的加权速度（USTC 用 `t2−t1`，Codex 用上面那套轮次推算，没有就是 `null`）。断点格是 `{brk:true,gap_label,gap_s,from_label,to_label,t,label}`，三家用量恒为 0。`daily` 是 `{date,label,n,total,spend,tps,ttft_ms,ustc{total,n},codex{total,n}}` 的数组，`tps` 是当天 USTC 的加权速度、`ttft_ms` 是当天首 token 均值。`providers.X` 另加 `m15`。非法 `hours` 同样返回 400，存储暂时不可用时返回 503。
 

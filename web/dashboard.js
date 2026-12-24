@@ -107,7 +107,7 @@ function renderCards(data) {
   id("ustc-state").className = "badge" + (estimated ? (local ? " neutral" : " warn") : "");
   set(id("ustc-state"), estimated ? (local ? "本机计算" : "账单停更") : "网关账单");
   set(id("ustc-source"), !estimated ? "金额来自网关账单" :
-    local ? "尚无账单记录 · 金额按单价表计算" :
+    local ? (data.local_only ? "仅本机账本 · 金额按单价表计算，不读网关账单" : "尚无账单记录 · 金额按单价表计算") :
     (data.billing_freshness_basis === "last_sync" ? "账单停更 " : "距最近账单记录 ") +
     age + " · 已切到本机用量和计算金额");
   return estimated;
@@ -603,7 +603,7 @@ function renderQuota(limits) {
     progress.value = remaining;
     progress.setAttribute("aria-label", title + " 剩余额度");
     const reset = quotaDate(item.resets_at), recorded = quotaDate(item.timestamp);
-    const stampLabel = item.source === "live" ? "实时 " : "记录 ";
+    const stampLabel = item.source === "live" ? "实时 " : item.source === "local" ? "本机 " : "记录 ";
     set(details, [reset && "重置 " + reset, recorded && stampLabel + recorded].filter(Boolean).join(" · "));
     details.hidden = !details.textContent;
     name.append(heading, balance);

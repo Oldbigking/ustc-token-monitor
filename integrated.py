@@ -51,7 +51,7 @@ def _pick_data_dir():
 
 
 APP_DIR, DATA_DIR_FALLBACK = _pick_data_dir()
-APP_VERSION = "1.1.17"
+APP_VERSION = "1.1.18"
 DEFAULT_PORT = 8795
 DB = APP_DIR / "integrated.db"
 BILL_DB = APP_DIR / "usage.db"
@@ -66,6 +66,12 @@ LOCAL_SYNC = {"ready": False, "errors": {}}
 BILLING_SYNC = {"checked_at": None, "error": None}
 IMPORT_STAMPS = {}
 LIMITS = []
+# 仅本机账本模式（source=local，没有在线采集器）：不导入网关账单、不标「账单停更」，
+# 金额和 3h / 12h 额度条都按本机 DSH 日志 × 单价表算。
+LOCAL_ONLY = False
+# 3h / 12h 预算上限（元），与网关 /key/info 的 budget_limits 对齐；
+# 窗口按北京时间 0 点对齐。可用 LLM_USAGE_USTC_BUDGETS="3h=30,12h=70" 覆盖。
+USTC_BUDGET_WINDOWS = (("3h", 3, 30.0), ("12h", 12, 70.0))
 STATIC = {
     "/": ("index.html", "text/html"),
     "/dashboard.css": ("dashboard.css", "text/css"),
@@ -622,6 +628,58 @@ def _gap_label(sec):
     return f"{d}d" + (f"{rem // 60}h" if rem >= 60 else "")
 
 
+def _budget_windows():
+    """3h / 12h 预算窗口：默认 30 / 70 元，可用 LLM_USAGE_USTC_BUDGETS 覆盖。"""
+    raw = os.environ.get("LLM_USAGE_USTC_BUDGETS", "").strip()
+    if not raw:
+        return USTC_BUDGET_WINDOWS
+    parsed = []
+    for part in raw.split(","):
+        name, _, cap = part.partition("=")
+        name = name.strip().lower()
+        try:
+            hours = int(name.rstrip("h"))
+            limit = float(cap)
+        except ValueError:
+            continue
+        if hours > 0 and limit > 0:
+            parsed.append((name, hours, limit))
+    return tuple(parsed) or USTC_BUDGET_WINDOWS
+
+
+def _budget_window(now, hours):
+    """按北京时间 0 点对齐的固定窗口：3h 是 00–03、03–06…，12h 是 00–12、12–24。"""
+    span = hours * 3600
+    start = math.floor((now + 8 * 3600) / span) * span - 8 * 3600
+    return start, start + span
+
+
+def local_budget_limits(c, now):
+    """本机账本模式下的 3h / 12h 额度条：窗口内本机金额 ÷ 预算上限。
+
+    网关的 /key/info 额度来自平台侧，本机模式不联网，所以用同一套预算上限
+    和窗口边界，金额取本机 DSH 日志按单价表算出来的那份（已对过账）。
+    """
+    items = []
+    for name, hours, cap in _budget_windows():
+        start, end = _budget_window(now, hours)
+        try:
+            used = c.execute(
+                "select coalesce(sum(spend),0) from events where provider='ustc-log' and ts>=? and ts<?",
+                (start, now)).fetchone()[0]
+        except sqlite3.Error:
+            continue
+        if cap <= 0:
+            continue
+        items.append({
+            "provider": "ustc", "bucket": name, "slot": "", "minutes": None,
+            "resets_at": datetime.fromtimestamp(end, TZ).isoformat(),
+            "timestamp": now, "used_percent": round(100.0 * float(used or 0) / cap, 2),
+            "source": "local",
+        })
+    return items
+
+
 def overview(hours=24.0, step=300.0, days=14):
     with closing(connect()) as c:
         c.execute("BEGIN")
@@ -682,10 +740,17 @@ def _overview(c, hours, step, days):
     age_min = max(0, (now - basis) / 60) if basis is not None else 1000000000.0
     estimated = age_min > 15
     active = "ustc-log" if estimated else "ustc"
+    if LOCAL_ONLY:
+        # 本机账本模式：不看网关账单，金额始终按本机日志算，不显示「账单停更」
+        basis = None
+        age_min = 1000000000.0
+        estimated = True
+        active = "ustc-log"
     out["billing_age_min"] = round(age_min, 1)
     out["billing_seen"] = basis is not None
     out["billing_freshness_basis"] = (
-        "last_sync" if billing["checked_at"] else "last_request")
+        "local_only" if LOCAL_ONLY else ("last_sync" if billing["checked_at"] else "last_request"))
+    out["local_only"] = LOCAL_ONLY
     if estimated:
         p = out["providers"]["ustc"]
         for name, lower in (
@@ -922,7 +987,9 @@ def _overview(c, hours, step, days):
     live = CODEX_LIVE
     if live["items"] and live["at"] and now - live["at"] < CODEX_LIVE_STALE:
         codex_limits = live["items"]
-    out["limits"] = [*LIMITS, *codex_limits]
+    # 本机账本模式（或没有在线额度时）：3h / 12h 额度条按本机日志算
+    local_limits = local_budget_limits(c, now) if LOCAL_ONLY else []
+    out["limits"] = [*local_limits, *LIMITS, *codex_limits]
     out["codex_quota"] = {
         "source": "live" if codex_limits is live["items"] else "log",
         "at": live["at"],
@@ -1416,12 +1483,13 @@ def sync_all(online=False):
     if dsh_log.PRICE_WARNING:
         errors['price'] = dsh_log.PRICE_WARNING
     tasks = [
-        ('USTC 账单库', lambda: sync_ustc(table=table)),
         ('DSH', lambda: sync_dsh(table)),
         ('Codex', sync_codex),
     ]
-    if not online:
-        tasks.insert(1, ('USTC 历史账单', lambda: sync_ustc(BILL_DB, table)))
+    if not LOCAL_ONLY:
+        tasks.insert(0, ('USTC 账单库', lambda: sync_ustc(table=table)))
+        if not online:
+            tasks.insert(1, ('USTC 历史账单', lambda: sync_ustc(BILL_DB, table)))
     for name, task in tasks:
         try:
             task()
@@ -1504,7 +1572,19 @@ def _configured_source():
     return value if value in ('local', 'both') else 'local'
 
 
+def _import_bills_enabled():
+    """本机模式下是否仍然导入旧账单库（默认关；settings 或环境变量可开）。"""
+    raw = os.environ.get("LLM_USAGE_IMPORT_BILLS", "").strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    try:
+        return bool(json.loads((APP_DIR / 'settings.json').read_text(encoding='utf-8')).get('import_bills'))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def main():
+    global LOCAL_ONLY
     ap = argparse.ArgumentParser()
     ap.add_argument('--port', type=int, default=DEFAULT_PORT, metavar='1–65535')
     ap.add_argument('--source', choices=('local', 'both'), default=None,
@@ -1548,6 +1628,7 @@ def main():
                 raise RuntimeError('在线账单模式缺少 USTC_API_KEY。可用默认本机模式启动。')
             else:
                 LOG.warning('settings.json 要求在线账单，但缺少 USTC_API_KEY；已回退本机模式')
+        LOCAL_ONLY = collector is None and not _import_bills_enabled()
 
         def loop(task, every=10):
             while True:

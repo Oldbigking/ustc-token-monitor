@@ -1,3 +1,4 @@
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -386,6 +387,45 @@ class Regression(unittest.TestCase):
             bare = app.overview(24, 300, 14)["providers"]["codex"]
         self.assertIsNone(bare["m5"]["tps"])
         self.assertIsNone(bare["last"]["tps"])
+
+    def test_local_budget_limits_from_local_ledger(self):
+        now = datetime(2026, 12, 24, 16, 50, tzinfo=app.TZ).timestamp()
+        with closing(app.connect()) as c, c:
+            c.execute("""insert into events (id, provider, ts, model, prompt, completion, spend, source)
+                         values ('ustc-log:a', 'ustc-log', ?, 'm', 10, 10, 4.5, 'computed')""",
+                      (now - 600,))
+            c.execute("""insert into events (id, provider, ts, model, prompt, completion, spend, source)
+                         values ('ustc-log:b', 'ustc-log', ?, 'm', 10, 10, 10.0, 'computed')""",
+                      (now - 3600 * 3,))
+        with closing(app.connect()) as c:
+            items = {i["bucket"]: i for i in app.local_budget_limits(c, now)}
+        self.assertEqual(set(items), {"3h", "12h"})
+        self.assertAlmostEqual(items["3h"]["used_percent"], 15.0, places=2)   # 4.5 / 30
+        self.assertAlmostEqual(items["12h"]["used_percent"], 20.71, places=2)  # 14.5 / 70
+        self.assertEqual(items["3h"]["resets_at"], "2026-12-24T18:00:00+08:00")
+        self.assertEqual(items["12h"]["resets_at"], "2026-12-25T00:00:00+08:00")
+        self.assertTrue(all(i["provider"] == "ustc" and i["source"] == "local"
+                            for i in items.values()))
+
+    def test_local_only_ignores_bill_and_uses_local_budget(self):
+        now = time.time()
+        with closing(app.connect()) as c, c:
+            c.execute("""insert into events (id, provider, ts, model, prompt, completion, spend, source)
+                         values ('ustc:old', 'ustc', ?, 'm', 10, 10, 99.0, 'billing')""",
+                      (now - 86400 * 20,))
+            c.execute("""insert into events (id, provider, ts, model, prompt, completion, spend, source)
+                         values ('ustc-log:new', 'ustc-log', ?, 'm', 10, 10, 2.5, 'computed')""",
+                      (now - 60,))
+        with patch.object(app, "LOCAL_ONLY", True):
+            data = app.overview(24, 300, 14)
+        self.assertTrue(data["local_only"])
+        self.assertFalse(data["billing_seen"])
+        self.assertEqual(data["billing_freshness_basis"], "local_only")
+        self.assertTrue(data["providers"]["ustc"]["estimated"])
+        self.assertEqual(data["providers"]["ustc"]["today"]["n"], 1)
+        ustc_items = [x for x in data["limits"] if x["provider"] == "ustc"]
+        self.assertEqual([x["bucket"] for x in ustc_items], ["3h", "12h"])
+        self.assertTrue(all(x["source"] == "local" for x in ustc_items))
 
     def test_dashboard_open_reuses_existing_window(self):
         app.DASH_STATE.update(opened_at=0.0, action=None)

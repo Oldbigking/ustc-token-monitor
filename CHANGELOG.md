@@ -1,5 +1,11 @@
 # 变更记录
 
+## 1.1.18
+
+- 采集模式分清楚：`--source local`（默认）现在是**纯本机账本**——只采集 DSH / Codex 本机日志，不联网、不读凭证、不再导入已有 `usage.db` 账单；金额、3h / 12h 额度条都按本机 DSH 日志 × 单价表算。本机模式下不再出现「采集异常」「账单停更 / 本机 · 停更」：状态写「本机计算」，来源写「仅本机账本 · 金额按单价表计算，不读网关账单」，`/api/overview` 新增 `local_only`。
+- 3h / 12h 额度条（本机模式）：窗口按北京时间 0 点对齐（3h：00–03、03–06…；12h：00–12、12–24），`used_percent = 窗口内本机金额 ÷ 预算上限`，`resets_at` 为窗口结束，`source: "local"`，卡片写「本机 HH:MM」。默认上限 30 / 70 元（与网关 `/key/info` 的 `budget_limits` 一致），可用 `LLM_USAGE_USTC_BUDGETS="3h=30,12h=70"` 覆盖。
+- 本机模式想保留旧的账单导入：设 `LLM_USAGE_IMPORT_BILLS=1` 或 `settings.json` 的 `"import_bills": true`，行为回到「本机日志 + 只读导入账单」。
+
 ## 1.1.17
 
 - 修 Codex 的 tok/s 只有图表有、卡片/浮窗/徽标一直是「—」：`overview` 的 `providers.codex.{m5,m15,hour1,today,window}.tps` 和 `providers.codex.last` 现在都取按轮次推算的 `codex_speed` 表（Σ 输出 token ÷ Σ 生成秒），和图上那条虚线同一口径；空闲时退回最后一轮的速度。
