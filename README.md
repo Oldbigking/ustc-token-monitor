@@ -100,7 +100,9 @@ powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Profile debug
 powershell -ExecutionPolicy Bypass -File .\install-plugin.ps1 -Uninstall   # 卸载
 ```
 
-装完刷新 DSH 窗口（Ctrl+R）就出现。插件本身只做三件事：
+脚本把 `plugin/` 复制到 `<profile>\local-plugins\dsh-plugin-ustc-token`，再用 DSH 自带的 `dsh plugin --profile desktop add file:./local-plugins/dsh-plugin-ustc-token` 把它登记成 profile 依赖并安装，最后补上 `cordis.patch.yml` 的 `insert:` 条目。**别把手抄目录直接放进 `node_modules`**：没写进 profile `package.json` 的包，会在下一次装/卸别的插件（`pnpm install`）时被挪到 `node_modules\.ignored`，徽标随之掉线（2026-12-24 装 `dshmarket` / `dsh-agent-compare` 时两个本地插件就这样同时掉过）。改完插件重跑一次 `install-plugin.ps1` 即可：profile 会热加载，路由 `/ustc-token/summary` 先恢复，徽标没重绘就按一次 Ctrl+R，一般不用重启 DSH。
+
+插件本身只做三件事：
 
 - 服务端 `lib/index.js`：在 DSH 同源路由上提供 `/ustc-token/summary`（代理到 `127.0.0.1:8795/api/summary`）、`/ustc-token/widget/open`、`/ustc-token/dashboard/open`、`/ustc-token/status`。端口默认 8795，可用 `USTC_MONITOR_PORT` 覆盖；**上游没起来时会自己拉起看板程序**（按 `USTC_DASHBOARD_EXE` → `%LOCALAPPDATA%\LLMUsageDashboard\app-path.txt` → `%LOCALAPPDATA%\Programs\LLMUsageDashboard\LLMUsageDashboard.exe` 解析，`--no-open` 启动，15 秒冷却）。
 - 浏览器端 `lib/client.js`：每 5 秒取一次 summary 画徽标；点徽标唤起浮窗，右键/Shift 点打开看板。代理不通时回退直连 `127.0.0.1:8795`。

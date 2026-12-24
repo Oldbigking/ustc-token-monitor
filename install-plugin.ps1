@@ -1,7 +1,19 @@
 # Install / uninstall the USTC token plugin into a DSH profile.
 #
 #   powershell -ExecutionPolicy Bypass -File install-plugin.ps1
+#   powershell -ExecutionPolicy Bypass -File install-plugin.ps1 -Profile debug
 #   powershell -ExecutionPolicy Bypass -File install-plugin.ps1 -Uninstall
+#
+# How it installs (and why):
+#   The plugin is copied to  <profile>\local-plugins\dsh-plugin-ustc-token
+#   and registered as a profile dependency through the DSH CLI
+#       dsh plugin --profile <name> add file:./local-plugins/dsh-plugin-ustc-token
+#   pnpm then puts it in node_modules as a declared dependency, so later plugin
+#   operations (installing/removing other plugins) keep it.
+#
+#   Do NOT copy the plugin straight into node_modules: an undeclared folder is
+#   moved to node_modules\.ignored by the next `pnpm install` in the profile
+#   (this is what killed the badge on 2026-12-24 when other plugins were added).
 #
 # The profile entry must arrive through an `insert:` patch: a bare `- id: <new>`
 # is treated as an override target and silently dropped when that id is unknown.
@@ -11,17 +23,63 @@
 param(
     [string]$Profile = 'desktop',
     [string]$ProfileRoot = (Join-Path $env:USERPROFILE '.dsh\profiles'),
+    [string]$DshCli = '',
     [switch]$Uninstall
 )
 $ErrorActionPreference = 'Stop'
 $src = Join-Path $PSScriptRoot 'plugin'
+$name = 'dsh-plugin-ustc-token'
 $profileDir = Join-Path $ProfileRoot $Profile
-$dst = Join-Path $profileDir 'node_modules\dsh-plugin-ustc-token'
+$localRoot = Join-Path $profileDir 'local-plugins'
+$copyDir = Join-Path $localRoot $name
 $patch = Join-Path $profileDir 'cordis.patch.yml'
 $marker = 'ustc-token-badge|dsh-plugin-ustc-token'
 
 if (-not (Test-Path -LiteralPath $profileDir)) {
     throw "DSH profile not found: $profileDir  (start DSH once so it creates the profile, or pass -Profile <name>)"
+}
+
+function Find-DshCli {
+    if ($DshCli) {
+        if (Test-Path -LiteralPath $DshCli) { return $DshCli }
+        throw "DSH CLI not found: $DshCli"
+    }
+    $cands = @()
+    if ($env:DSH_CLI) { $cands += $env:DSH_CLI }
+    $roots = @(
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+    )
+    foreach ($root in $roots) {
+        Get-ChildItem $root -ErrorAction SilentlyContinue | ForEach-Object {
+            $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+            if ($p.DisplayName -match 'DeepSeek Harness' -and $p.InstallLocation) {
+                $cands += (Join-Path $p.InstallLocation 'resources\runtime\cli\bin\dsh.cmd')
+            }
+        }
+    }
+    $cands += 'D:\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
+    $cands += (Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd')
+    foreach ($c in $cands) {
+        if ($c -and (Test-Path -LiteralPath $c)) { return $c }
+    }
+    $cmd = Get-Command dsh -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    throw 'DSH CLI (dsh.cmd) not found; pass -DshCli <path to dsh.cmd>'
+}
+
+function Invoke-DshPlugin {
+    param([string[]]$Arguments)
+    $cli = Find-DshCli
+    Push-Location -LiteralPath $profileDir
+    try {
+        & $cli 'plugin' '--profile' $Profile @Arguments 2>&1 | ForEach-Object { Write-Host "  $_" }
+        $code = $LASTEXITCODE
+    } finally {
+        Pop-Location
+    }
+    return $code
 }
 
 # Split the patch into top-level blocks (each starts at a `- ` line) so we can
@@ -61,12 +119,18 @@ function Write-Blocks {
 }
 
 if ($Uninstall) {
-    Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue
+    try {
+        $code = Invoke-DshPlugin -Arguments @('remove', $name)
+        if ($code -ne 0) { Write-Host "[warn] dsh plugin remove exited with $code" }
+    } catch {
+        Write-Host ("[warn] dsh plugin remove failed: " + $_.Exception.Message)
+    }
+    Remove-Item -LiteralPath $copyDir -Recurse -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $patch) {
         $keep = @(Read-Blocks -Path $patch | Where-Object { ($_ -join "`n") -notmatch $marker })
         Write-Blocks -Blocks $keep -Path $patch
     }
-    Write-Host "[ok] removed plugin dir and the ustc-token entry from cordis.patch.yml"
+    Write-Host "[ok] removed the profile dependency, local-plugins copy and the ustc-token entry"
     Write-Host "[ok] refresh the DSH window (Ctrl+R) and the badge disappears"
     exit 0
 }
@@ -76,11 +140,15 @@ foreach ($f in 'package.json', 'lib\index.js', 'lib\client.js') {
     if (-not (Test-Path -LiteralPath $p)) { throw "incomplete repo, missing $p" }
 }
 
-New-Item -ItemType Directory -Force -Path (Join-Path $dst 'lib') | Out-Null
-Copy-Item (Join-Path $src 'package.json') $dst -Force
-Copy-Item (Join-Path $src 'lib\index.js') (Join-Path $dst 'lib') -Force
-Copy-Item (Join-Path $src 'lib\client.js') (Join-Path $dst 'lib') -Force
-Write-Host "[ok] copied to $dst"
+New-Item -ItemType Directory -Force -Path (Join-Path $copyDir 'lib') | Out-Null
+Copy-Item (Join-Path $src 'package.json') $copyDir -Force
+Copy-Item (Join-Path $src 'lib\index.js') (Join-Path $copyDir 'lib') -Force
+Copy-Item (Join-Path $src 'lib\client.js') (Join-Path $copyDir 'lib') -Force
+Write-Host "[ok] copied plugin to $copyDir"
+
+$code = Invoke-DshPlugin -Arguments @('add', "file:./local-plugins/$name")
+if ($code -ne 0) { throw "dsh plugin add failed (exit $code); the plugin was NOT registered as a profile dependency" }
+Write-Host "[ok] registered as a profile dependency: file:./local-plugins/$name"
 
 $keep = @(Read-Blocks -Path $patch | Where-Object { ($_ -join "`n") -notmatch $marker })
 Write-Blocks -Blocks $keep -Path $patch -Append

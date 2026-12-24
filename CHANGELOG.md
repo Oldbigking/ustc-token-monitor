@@ -1,5 +1,10 @@
 # 变更记录
 
+## 未发布
+
+- `install-plugin.ps1`：徽标插件改走 DSH profile 依赖安装——源码复制到 `<profile>\local-plugins\dsh-plugin-ustc-token`，用 `dsh plugin --profile desktop add file:./local-plugins/dsh-plugin-ustc-token` 登记并安装，不再往 `node_modules` 手抄。原来那种手抄包没写进 profile `package.json`，下一次装/卸别的插件时会被 pnpm 挪到 `node_modules\.ignored`：2026-12-24 装 `dshmarket` / `dsh-agent-compare` 时，`dsh-plugin-ustc-token` 与 `dsh-plugin-persistent` 同时掉线就是这个原因，不是插件崩溃。`-Uninstall` 也改成走 `dsh plugin remove`，并清掉 local-plugins 副本。
+- README 的「DSH 右上角徽标（插件）」一节同步说明这种装法及为什么不能手抄 `node_modules`。
+
 ## 1.1.18
 
 - 采集模式分清楚：`--source local`（默认）现在是**纯本机账本**——只采集 DSH / Codex 本机日志，不联网、不读凭证、不再导入已有 `usage.db` 账单；金额、3h / 12h 额度条都按本机 DSH 日志 × 单价表算。本机模式下不再出现「采集异常」「账单停更 / 本机 · 停更」：状态写「本机计算」，来源写「仅本机账本 · 金额按单价表计算，不读网关账单」，`/api/overview` 新增 `local_only`。
