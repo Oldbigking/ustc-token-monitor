@@ -51,7 +51,7 @@ def _pick_data_dir():
 
 
 APP_DIR, DATA_DIR_FALLBACK = _pick_data_dir()
-APP_VERSION = "1.1.15"
+APP_VERSION = "1.1.16"
 DEFAULT_PORT = 8795
 DB = APP_DIR / "integrated.db"
 BILL_DB = APP_DIR / "usage.db"
@@ -1369,21 +1369,28 @@ def poll_billing(collector):
     global LIMITS, BILLING_SYNC
     try:
         if collector.poll_once(verbose=False) < 0:
-            raise RuntimeError('账单拉取失败，请检查网络和密钥')
+            detail = collector.STATE.get('last_err') or '拉取失败'
+            raise RuntimeError(detail)
         sync_ustc(BILL_DB)
-        limits = collector.STATE.get('budget', []) if time.time() - collector.STATE['budget_ts'] < 180 else []
-        LIMITS = [
-            {
-                'provider': 'ustc', 'bucket': b['window'], 'slot': '',
-                'minutes': None, 'resets_at': b['reset_at'], 'timestamp': collector.STATE['budget_ts'],
-                'used_percent': 100 * b['used'] / b['max'],
-            }
-            for b in limits if b['used'] is not None and b['max'] > 0
-        ]
         BILLING_SYNC = {'checked_at': time.time(), 'error': None}
-    except (RuntimeError, OSError, sqlite3.Error, ValueError, TypeError):
-        LIMITS = []
-        BILLING_SYNC = {**BILLING_SYNC, 'error': '拉取失败，请检查网络、密钥或数据目录'}
+    except (RuntimeError, OSError, sqlite3.Error, ValueError, TypeError) as exc:
+        # 账单接口失败（例如这个 Key 不允许 /spend/logs/v2）时也把 /key/info 的额度刷一下：
+        # poll_once 里已经顺手刷过，这里只是兜底，失败不额外报错。
+        try:
+            collector.refresh_budget(verbose=False)
+        except Exception:  # noqa: BLE001
+            pass
+        BILLING_SYNC = {**BILLING_SYNC, 'error': str(exc) or '拉取失败'}
+    # 额度（/key/info 的 3h / 12h 预算）和账单是两条接口：账单挂了这排照样显示
+    limits = collector.STATE.get('budget', []) if time.time() - collector.STATE['budget_ts'] < 300 else []
+    LIMITS = [
+        {
+            'provider': 'ustc', 'bucket': b['window'], 'slot': '',
+            'minutes': None, 'resets_at': b['reset_at'], 'timestamp': collector.STATE['budget_ts'],
+            'used_percent': 100 * b['used'] / b['max'],
+        }
+        for b in limits if b['used'] is not None and b['max'] > 0
+    ]
 
 
 class LocalServer(ThreadingHTTPServer):

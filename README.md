@@ -55,7 +55,7 @@ DSH 的 `prompt = inputTokens + cacheReadTokens + cacheWriteTokens`，网关单�
 
 输出速度只有一种口径：近 5 分钟加权速度（`Σcompletion / Σ(t2−t1)`，只算有生成时点的请求）。DSH 徽标、浮窗、网页卡片的「输出速度」共用同一个 `_current_speed()`，数字必须一致。优先用本机日志（实时、只含本机），本机日志在这个窗口没有数据才退回账单窗口，以免把别的机器的流量算成本机速度。近 5 分钟完全没有输出时，退回最后一个活跃 5 分钟窗口的速度（`last`），界面上标注「最后速度，N 分钟前」，不会只剩一个 `—`。
 
-在线模式用最近成功同步时间判断账单新鲜度。只读接入已有账单时以最新请求时间作为代理指标。超过 15 分钟时，首页 USTC 卡、趋势和模型表切到本机用量。USTC 额度来自在线模式的 `/key/info`。Codex 额度优先**在线实时读取**：用本机 Codex 自己的登录凭据（`~/.codex/auth.json` 的 access_token）请求 `GET https://chatgpt.com/backend-api/codex/usage`，每 60 秒一次，卡片上写「实时 HH:MM」；凭据缺失、过期或网络失败时退回本机 `event_msg / token_count` 的 `rate_limits` 快照（写「记录 HH:MM」），超过 30 分钟没刷新成功就不再拿实时数据覆盖。设 `LLM_USAGE_CODEX_LIVE=0` 可完全关掉联网读取，只用日志快照。窗口按接口返回的 `limit_window_seconds` 换算，显示实际存在的窗口，到期后隐藏。
+在线模式用最近成功同步时间判断账单新鲜度。只读接入已有账单时以最新请求时间作为代理指标。超过 15 分钟时，首页 USTC 卡、趋势和模型表切到本机用量。USTC 额度来自在线模式的 `/key/info`（和账单接口 `/spend/logs/v2` 是两条路：账单被拒时额度照样刷新）。Codex 额度优先**在线实时读取**：用本机 Codex 自己的登录凭据（`~/.codex/auth.json` 的 access_token）请求 `GET https://chatgpt.com/backend-api/codex/usage`，每 60 秒一次，卡片上写「实时 HH:MM」；凭据缺失、过期或网络失败时退回本机 `event_msg / token_count` 的 `rate_limits` 快照（写「记录 HH:MM」），超过 30 分钟没刷新成功就不再拿实时数据覆盖。设 `LLM_USAGE_CODEX_LIVE=0` 可完全关掉联网读取，只用日志快照。窗口按接口返回的 `limit_window_seconds` 换算，显示实际存在的窗口，到期后隐藏。
 
 ## 网页看板
 

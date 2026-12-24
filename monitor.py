@@ -371,7 +371,8 @@ def redact(message):
 def _err_text(e):
     """把异常翻成人话，看板状态栏直接用。"""
     if isinstance(e, urllib.error.HTTPError):
-        hint = {401: "密钥无效", 403: "无权限", 429: "请求过快被限流",
+        hint = {401: "密钥无效", 403: "Key 无权调用这个接口",
+                429: "请求过快被限流",
                 502: "网关错误", 503: "平台暂时不可用", 504: "网关超时"}.get(e.code, "")
         return f"平台返回 {e.code}" + (f"（{hint}）" if hint else "")
     if isinstance(e, urllib.error.URLError):
@@ -398,6 +399,17 @@ def _fetch_with_retry(full, verbose):
     raise last
 
 
+def refresh_budget(verbose=False, force=False):
+    """额度走 /key/info，和账单接口是两条路：账单接口挂了，额度也应该继续刷新。"""
+    if not force and time.time() - STATE["budget_ts"] <= BUDGET_REFRESH_SECONDS:
+        return
+    try:
+        refresh_key_info()
+    except Exception as e:  # 预算失败不阻断主采集
+        if verbose:
+            print(f"  key/info 失败: {e}", file=sys.stderr)
+
+
 def poll_once(verbose=True, full=False, force_full=None):
     try:
         now0 = time.time()
@@ -411,17 +423,13 @@ def poll_once(verbose=True, full=False, force_full=None):
         now = time.time()
         if full:
             STATE["last_full"] = now
-        if now - STATE["budget_ts"] > BUDGET_REFRESH_SECONDS:
-            try:
-                refresh_key_info()
-            except Exception as e:  # 预算失败不阻断主采集
-                if verbose:
-                    print(f"  key/info 失败: {e}", file=sys.stderr)
+        refresh_budget(verbose)
         with LOCK:
             STATE.update(last_ok=now, last_err=None, polls=STATE["polls"] + 1,
                          rows=len(tuples))
         return changed
     except Exception as e:
+        refresh_budget(verbose)          # 账单拉不到，额度照样刷
         with LOCK:
             STATE["last_err"] = _err_text(e)
             STATE["polls"] += 1
