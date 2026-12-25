@@ -33,7 +33,6 @@ $profileDir = Join-Path $ProfileRoot $Profile
 $localRoot = Join-Path $profileDir 'local-plugins'
 $copyDir = Join-Path $localRoot $name
 $patch = Join-Path $profileDir 'cordis.patch.yml'
-$marker = 'ustc-token-badge|dsh-plugin-ustc-token'
 
 if (-not (Test-Path -LiteralPath $profileDir)) {
     throw "DSH profile not found: $profileDir  (start DSH once so it creates the profile, or pass -Profile <name>)"
@@ -82,40 +81,62 @@ function Invoke-DshPlugin {
     return $code
 }
 
-# Split the patch into top-level blocks (each starts at a `- ` line) so we can
-# drop only our own entry and leave every other block byte-identical.
-function Read-Blocks {
-    param([string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) { return @() }
-    $blocks = New-Object System.Collections.Generic.List[object]
-    $cur = New-Object System.Collections.Generic.List[string]
-    foreach ($line in (Get-Content -LiteralPath $Path)) {
-        if ($line -match '^- ') {
-            if ($cur.Count -gt 0) { $blocks.Add($cur.ToArray()) }
-            $cur = New-Object System.Collections.Generic.List[string]
-            $cur.Add($line)
-        } elseif ($cur.Count -gt 0) {
-            $cur.Add($line)
-        } elseif ($line.Trim() -ne '') {
-            $cur.Add($line)
+# Edit ONLY our own entry in the `- insert:` list of cordis.patch.yml.
+# Other entries in the same insert list (for example persistent-mode) must stay:
+# an earlier version dropped the whole block and silently removed them.
+function Update-Patch {
+    param([string]$Path, [string]$Mode)   # Mode: install | uninstall
+    $lines = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $Path) {
+        foreach ($l in [System.IO.File]::ReadAllLines($Path)) { $lines.Add($l) }
+    }
+    $ourIdx = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^\s*-\s+id:\s*ustc-token-badge\s*$') { $ourIdx = $i; break }
+    }
+    if ($Mode -eq 'uninstall') {
+        if ($ourIdx -ge 0) {
+            $end = $ourIdx + 1
+            while ($end -lt $lines.Count -and $lines[$end] -match '^[ \t]+' -and $lines[$end] -notmatch '^[ \t]*-\s') { $end++ }
+            $lines.RemoveRange($ourIdx, $end - $ourIdx)
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+                if ($lines[$i] -match '^- insert:\s*$') {
+                    $j = $i + 1
+                    while ($j -lt $lines.Count -and $lines[$j] -match '^[ \t]+' -and $lines[$j].Trim() -ne '') { $j++ }
+                    if ($j -eq $i + 1) { $lines.RemoveAt($i) }
+                    break
+                }
+            }
+        } else {
+            return
         }
+    } elseif ($ourIdx -lt 0) {
+        $insIdx = -1
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^- insert:\s*$') { $insIdx = $i }
+        }
+        if ($insIdx -ge 0) {
+            $end = $insIdx + 1
+            while ($end -lt $lines.Count -and $lines[$end] -notmatch '^-\s') { $end++ }
+            $ins = $end
+            while ($ins -gt $insIdx + 1 -and $lines[$ins - 1].Trim() -eq '') { $ins-- }
+            $indent = '    '
+            for ($k = $insIdx + 1; $k -lt $ins; $k++) {
+                if ($lines[$k] -match '^([ \t]+)-\s') { $indent = $Matches[1]; break }
+            }
+            $lines.InsertRange($ins, [string[]]@("$indent- id: ustc-token-badge", "$indent  name: dsh-plugin-ustc-token"))
+        } else {
+            while ($lines.Count -gt 0 -and $lines[$lines.Count - 1].Trim() -eq '') { $lines.RemoveAt($lines.Count - 1) }
+            $lines.Add('')
+            $lines.Add('- insert:')
+            $lines.Add('    - id: ustc-token-badge')
+            $lines.Add('      name: dsh-plugin-ustc-token')
+        }
+    } else {
+        return
     }
-    if ($cur.Count -gt 0) { $blocks.Add($cur.ToArray()) }
-    return $blocks
-}
-
-function Write-Blocks {
-    param([object[]]$Blocks, [string]$Path, [switch]$Append)
-    $out = New-Object System.Collections.Generic.List[string]
-    foreach ($b in $Blocks) { foreach ($l in $b) { $out.Add($l) } }
-    if ($Append) {
-        while ($out.Count -gt 0 -and $out[$out.Count - 1].Trim() -eq '') { $out.RemoveAt($out.Count - 1) }
-        $out.Add('')
-        $out.Add('- insert:')
-        $out.Add('    - id: ustc-token-badge')
-        $out.Add('      name: dsh-plugin-ustc-token')
-    }
-    Set-Content -LiteralPath $Path -Value $out -Encoding utf8
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllLines($Path, $lines, $utf8)
 }
 
 if ($Uninstall) {
@@ -126,10 +147,7 @@ if ($Uninstall) {
         Write-Host ("[warn] dsh plugin remove failed: " + $_.Exception.Message)
     }
     Remove-Item -LiteralPath $copyDir -Recurse -Force -ErrorAction SilentlyContinue
-    if (Test-Path -LiteralPath $patch) {
-        $keep = @(Read-Blocks -Path $patch | Where-Object { ($_ -join "`n") -notmatch $marker })
-        Write-Blocks -Blocks $keep -Path $patch
-    }
+    if (Test-Path -LiteralPath $patch) { Update-Patch -Path $patch -Mode 'uninstall' }
     Write-Host "[ok] removed the profile dependency, local-plugins copy and the ustc-token entry"
     Write-Host "[ok] refresh the DSH window (Ctrl+R) and the badge disappears"
     exit 0
@@ -150,7 +168,6 @@ $code = Invoke-DshPlugin -Arguments @('add', "file:./local-plugins/$name")
 if ($code -ne 0) { throw "dsh plugin add failed (exit $code); the plugin was NOT registered as a profile dependency" }
 Write-Host "[ok] registered as a profile dependency: file:./local-plugins/$name"
 
-$keep = @(Read-Blocks -Path $patch | Where-Object { ($_ -join "`n") -notmatch $marker })
-Write-Blocks -Blocks $keep -Path $patch -Append
+Update-Patch -Path $patch -Mode 'install'
 Write-Host "[ok] profile entry ensured as an insert patch: $patch"
 Write-Host "[ok] the profile patch hot-loads; refresh the window (Ctrl+R) to see the badge"
